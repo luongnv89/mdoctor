@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "updated": "2026-12-06T21:08:53Z",
+  "source": "/issue-triage",
+  "analyzed_count": 11,
+  "issues": [
+    {
+      "number": 260,
+      "title": "Add a safe Docker tier and more dev caches to cleanup",
+      "type": "feature",
+      "priority": "P2",
+      "blocks": [
+        261,
+        262,
+        263,
+        264
+      ],
+      "blocked_by": [],
+      "status": "ready",
+      "stale_days": null,
+      "labels": [
+        "enhancement",
+        "priority:high"
+      ],
+      "affected_files": [
+        "cleanups/dev_caches.sh",
+        "cleanups/xcode.sh",
+        "cleanup.sh",
+        "mdoctor",
+        "lib/safety.sh",
+        "tests/test_dev_retired.bats",
+        "tests/test_dry_run_semantics.bats",
+        "tests/test_force_cleanup_resilience.bats",
+        "tests/test_force_preflight_resilience.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:24Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 259,
+      "title": "Report all large storage locations in the storage check",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [
+        265
+      ],
+      "blocked_by": [],
+      "status": "ready",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:high",
+        "dim:ux"
+      ],
+      "affected_files": [
+        "checks/storage.sh",
+        "checks/containers.sh",
+        "doctor.sh",
+        "tests/test_storage_split.bats",
+        "tests/test_storage_find_collapse.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:39Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 261,
+      "title": "Fix clean aborting all modules on one permission-denied file",
+      "type": "bug",
+      "priority": "P1",
+      "blocks": [
+        262,
+        263,
+        264
+      ],
+      "blocked_by": [
+        260
+      ],
+      "status": "blocked",
+      "stale_days": null,
+      "labels": [
+        "bug",
+        "priority:high",
+        "dim:bug"
+      ],
+      "affected_files": [
+        "cleanup.sh",
+        "lib/safety.sh",
+        "lib/clean_common.sh",
+        "lib/registry.sh",
+        "cleanups/caches.sh",
+        "cleanups/browser.sh",
+        "cleanups/crash_reports.sh",
+        "cleanups/ios_backups.sh",
+        "cleanups/dev_caches.sh",
+        "cleanups/xcode.sh",
+        "tests/test_force_cleanup_resilience.bats",
+        "tests/test_browser_running_skip.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:41Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 255,
+      "title": "Stop faking a high iowait on macOS to trigger the thrashing warning in check_diagnose_performance",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [
+        262
+      ],
+      "blocked_by": [],
+      "status": "unclear",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:low",
+        "dim:bug"
+      ],
+      "affected_files": [
+        "checks/diagnose_performance.sh",
+        "lib/constants.sh",
+        "lib/perf_probes.sh",
+        "tests/test_perf_probes.bats"
+      ],
+      "updated_at": "2026-11-22T06:33:53Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 256,
+      "title": "Recompute the UTC offset after a DST change in the fork-free log timestamps (lib/logging.sh)",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [],
+      "blocked_by": [],
+      "status": "unclear",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:low",
+        "dim:bug"
+      ],
+      "affected_files": [
+        "lib/logging.sh",
+        "tests/test_log_safe_perf.bats"
+      ],
+      "updated_at": "2026-11-22T06:33:55Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 257,
+      "title": "Refuse a sandbox BASE_DIR that is a symlink to a broad parent in fix_lane_sandbox_home",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [
+        258
+      ],
+      "blocked_by": [],
+      "status": "unclear",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:low",
+        "dim:test"
+      ],
+      "affected_files": [
+        "tests/helpers/fixes_lane.bash",
+        "tests/test_fixes_lane.bats",
+        "tests/helpers/fixture.bash",
+        "tests/run.sh"
+      ],
+      "updated_at": "2026-11-22T06:33:56Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 258,
+      "title": "Add a per-test timeout to tests/run.sh instead of the per-file watchdog",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [],
+      "blocked_by": [
+        257
+      ],
+      "status": "unclear",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:low",
+        "dim:test"
+      ],
+      "affected_files": [
+        "tests/run.sh"
+      ],
+      "updated_at": "2026-11-22T06:33:58Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 262,
+      "title": "Aggregate per-file deletion errors in cleanup output",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [
+        263
+      ],
+      "blocked_by": [
+        255,
+        260,
+        261
+      ],
+      "status": "blocked",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:medium",
+        "dim:ux"
+      ],
+      "affected_files": [
+        "lib/safety.sh",
+        "lib/constants.sh",
+        "cleanups/dev_caches.sh",
+        "tests/test_safety_validation.bats",
+        "tests/test_force_cleanup_resilience.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:42Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 263,
+      "title": "Fix inconsistent freed-space reporting in dry-run and final report",
+      "type": "bug",
+      "priority": "P1",
+      "blocks": [
+        264,
+        265
+      ],
+      "blocked_by": [
+        260,
+        261,
+        262
+      ],
+      "status": "blocked",
+      "stale_days": null,
+      "labels": [
+        "bug",
+        "priority:medium",
+        "dim:bug"
+      ],
+      "affected_files": [
+        "cleanup.sh",
+        "lib/clean_common.sh",
+        "lib/preflight.sh",
+        "lib/disk.sh",
+        "tests/test_clean_mode_ux.bats",
+        "tests/test_force_cleanup_resilience.bats",
+        "tests/test_preflight_shared.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:30Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 264,
+      "title": "Add a --yes flag for non-interactive clean --force",
+      "type": "feature",
+      "priority": "P3",
+      "blocks": [],
+      "blocked_by": [
+        260,
+        261,
+        263
+      ],
+      "status": "blocked",
+      "stale_days": null,
+      "labels": [
+        "enhancement",
+        "priority:low",
+        "dim:docs"
+      ],
+      "affected_files": [
+        "lib/common.sh",
+        "lib/clean_common.sh",
+        "cleanup.sh",
+        "mdoctor",
+        "lib/help.sh",
+        "docs/SAFETY.md",
+        "README.md",
+        "tests/test_clean_mode_ux.bats",
+        "tests/test_command_parsing.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:31Z",
+      "potentially_fixed_by": null
+    },
+    {
+      "number": 265,
+      "title": "Tie storage check actions to findings with reclaimable sizes",
+      "type": "improvement",
+      "priority": "P3",
+      "blocks": [],
+      "blocked_by": [
+        259,
+        263
+      ],
+      "status": "blocked",
+      "stale_days": null,
+      "labels": [
+        "improvement",
+        "priority:medium",
+        "dim:ux"
+      ],
+      "affected_files": [
+        "checks/storage.sh",
+        "lib/disk.sh",
+        "doctor.sh",
+        "tests/test_storage_split.bats",
+        "tests/test_storage_find_collapse.bats"
+      ],
+      "updated_at": "2026-12-06T20:57:43Z",
+      "potentially_fixed_by": null
+    }
+  ],
+  "summary": {
+    "parallel_groups": [
+      [
+        260,
+        255,
+        256,
+        257,
+        259
+      ],
+      [
+        261,
+        258
+      ],
+      [
+        264,
+        265
+      ]
+    ],
+    "stale_count": 0,
+    "stale_threshold_days": 14,
+    "potentially_fixed_count": 0,
+    "suggested_order": [
+      260,
+      259,
+      261,
+      255,
+      256,
+      257,
+      258,
+      262,
+      263,
+      264,
+      265
+    ],
+    "circular_deps": [],
+    "co_dependent": []
+  },
+  "history": [
+    {
+      "time": "2026-12-06T21:08:53Z",
+      "source": "/issue-triage",
+      "changes": "Full re-triage (11 issues)"
+    }
+  ]
+}

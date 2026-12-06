@@ -36,3 +36,8 @@ test-results/
 
 # auto-pilot run state (machine-local)
 /.gitissue/
+
+# IDD skill runtime state: track working data, ignore machine-local cache/locks
+/.idd/*
+!/.idd/triage.json
+!/.idd/analysis-*.json
