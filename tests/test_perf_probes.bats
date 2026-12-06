@@ -62,6 +62,23 @@ EOF
   chmod +x "$TEST_TMP/stubbin/ps"
   printf '#!/bin/sh\nexit 1\n' >"$TEST_TMP/stubbin/ss"
   chmod +x "$TEST_TMP/stubbin/ss"
+  # Pinned /proc/meminfo for the check swap fixture (Linux arm). The check
+  # prints its "Swap:" line only when SwapTotal > 0, so reading the host's
+  # meminfo failed the test on swapless CI runners. lib/perf_probes.sh reads
+  # /proc/meminfo through `cat` so a stub-PATH cat can intercept it; every
+  # other cat call falls through to the real binary.
+  mkdir -p "$TEST_TMP/swapbin"
+  local real_cat
+  real_cat="$(command -v cat)"
+  cat >"$TEST_TMP/swapbin/cat" <<EOF
+#!/bin/sh
+if [ "\$#" -eq 1 ] && [ "\$1" = /proc/meminfo ]; then
+  printf 'MemTotal:        8388608 kB\nMemFree:         1048576 kB\nMemAvailable:    4194304 kB\nSwapTotal:       2097152 kB\nSwapFree:        1048576 kB\n'
+  exit 0
+fi
+exec "$real_cat" "\$@"
+EOF
+  chmod +x "$TEST_TMP/swapbin/cat"
   # Zombie-positive variant of the dispatcher: same top-CPU/top-memory
   # tables, but the zombie tables carry two zombies sharing parent 1.
   mkdir -p "$TEST_TMP/zstubbin"
@@ -305,7 +322,7 @@ EOF
 
 @test "check swap output matches the pre-extraction fixture" {
   env DIAG_LOADAVG="99.0" DIAG_CORES="2" DIAG_MEM_AVAIL_PCT="2" \
-    PATH="$TEST_TMP/stubbin:$PATH" \
+    PATH="$TEST_TMP/swapbin:$TEST_TMP/stubbin:$PATH" \
     ./mdoctor check -m performance >"$TEST_TMP/probe_check_swap.raw.txt" 2>&1
   strip_ansi "$TEST_TMP/probe_check_swap.raw.txt" >"$TEST_TMP/probe_check_swap.txt"
   grep -E "Swap:" "$TEST_TMP/probe_check_swap.txt" \
