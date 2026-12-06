@@ -17,11 +17,13 @@ mdoctor cleanup uses multiple safety layers:
    - After the summary, a `Proceed with deletion? [y/N]` prompt is the
      approval gate: only an explicit `y` proceeds; anything else aborts
      with no files deleted.
-   - `MDOCTOR_ASSUME_YES=true` skips the prompt (automation/CI). With it
-     set there is no confirmation — `--force` deletes immediately after
+   - `--yes` (`-y`) or `MDOCTOR_ASSUME_YES=true` skips the prompt
+     (automation/CI). With either there is no confirmation — `--force` deletes immediately after
      the summary.
-   - `--force` on a non-tty without `MDOCTOR_ASSUME_YES=true` refuses
-     outright and names the variable.
+   - `--force` on a non-tty without `--yes` or `MDOCTOR_ASSUME_YES=true`
+     refuses outright and names both. `--yes` without `--force` is a
+     no-op (the run stays dry-run); with `--interactive` the module menu
+     is still read from stdin.
 
 3. **Deletion safety primitives**
    - Cleanup modules route through guarded helpers in `lib/safety.sh`.
@@ -103,8 +105,8 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
 
 All of these are additionally covered by the layer-2 confirmation gate
 (Task 0.5): an interactive `--force` asks `[y/N]` after the pre-flight
-summary, and a non-tty `--force` without `MDOCTOR_ASSUME_YES=true`
-refuses. The gate limits *when* they run; it does not filter *what*
+summary, and a non-tty `--force` without `--yes` or
+`MDOCTOR_ASSUME_YES=true` refuses. The gate limits *when* they run; it does not filter *what*
 they touch — review the pre-flight summary before answering `y`.
 
 4. **User protection controls**
@@ -124,8 +126,8 @@ Before using `--force`:
 - Confirm whitelist/scope config reflects your environment
 - Close apps that heavily mutate caches during cleanup (Xcode, Docker, browsers)
 - Know the gate: interactive `--force` asks once per run (`[y/N]`,
-  default no); non-interactive runs need `MDOCTOR_ASSUME_YES=true`, under
-  which there is no confirmation and `--force` deletes immediately
+  default no); non-interactive runs need `--yes` (or
+  `MDOCTOR_ASSUME_YES=true`), under which there is no confirmation and `--force` deletes immediately
 
 ## Configuration Controls
 

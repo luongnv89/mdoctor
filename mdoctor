@@ -500,7 +500,7 @@ cmd_check() {
 ########################################
 
 cmd_clean() {
-  local force=false module="" interactive=false
+  local force=false module="" interactive=false assume_yes=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_clean "$@" || return 0
@@ -522,9 +522,20 @@ cmd_clean() {
         fi
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
+      # Issue #264: --yes/-y is the flag form of MDOCTOR_ASSUME_YES=true.
+      # It only answers the --force confirmation gate; without --force the
+      # run stays dry-run and the flag is a no-op.
+      --yes|-y) assume_yes=true; shift ;;
       *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
+
+  # Exported before dispatch so every arm sees it: -m and -i run the gate
+  # in this process, and the full run forwards it to cleanup.sh below.
+  if is_truthy "$assume_yes"; then
+    MDOCTOR_ASSUME_YES=true
+    export MDOCTOR_ASSUME_YES
+  fi
 
   echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
 
@@ -1294,6 +1305,7 @@ cmd_help() {
   echo "  mdoctor diagnose --debug         # Diagnose with structured debug diagnostics"
   echo "  mdoctor clean                    # Dry-run cleanup"
   echo "  mdoctor clean --force            # Actually clean up"
+  echo "  mdoctor clean --force --yes      # Clean up without the prompt (scripts, CI)"
   echo "  mdoctor clean --debug            # Cleanup with structured debug diagnostics"
   echo "  mdoctor clean -m crash_reports   # Clean only crash reports"
   if is_macos; then
@@ -1329,6 +1341,7 @@ cmd_help() {
   echo "  MDOCTOR_UPDATE_BRANCH            Override update git branch (default: main)"
   echo "  MDOCTOR_BENCH_HOST               Host for the benchmark DNS + HTTPS probes (default: example.com)"
   echo "  MDOCTOR_BENCH_DIR                Disk benchmark scratch dir (default: per-user cache dir)"
+  echo "  MDOCTOR_ASSUME_YES=true          Skip the clean --force confirmation (same as clean --yes)"
   echo "  NO_COLOR                         Disable colored output (any non-empty value)"
   echo "  MDOCTOR_NO_COLOR                 Same as NO_COLOR"
   echo

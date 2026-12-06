@@ -164,10 +164,12 @@ mdoctor clean --force
 
 Force mode prints a pre-flight summary of touched targets, then asks
 `Proceed with deletion? [y/N]` — only an explicit `y` proceeds. For
-non-interactive runs, `MDOCTOR_ASSUME_YES=true` skips the prompt; with
-it set there is no confirmation and `--force` deletes immediately after
-the summary. Piping from a non-tty without that variable refuses
-outright. The summary itself is informational, not an approval step.
+non-interactive runs, `mdoctor clean --force --yes` (or `-y`, or the
+equivalent `MDOCTOR_ASSUME_YES=true`) skips the prompt; with it there is
+no confirmation and `--force` deletes immediately after the summary.
+`--yes` without `--force` changes nothing: the run stays dry-run. With
+`--interactive`, the module menu is still read from stdin. Piping from a
+non-tty without `--yes` or that variable refuses outright. The summary itself is informational, not an approval step.
 
 A full `mdoctor clean` does not run every registered module — it runs a
 fixed step list of 7 on macOS / 6 on Linux. The opted-out modules —
