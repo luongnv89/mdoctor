@@ -117,6 +117,7 @@ usage_clean() {
   echo "  -f, --force           Actually delete files (no dry-run)"
   echo "  -m, --module <name>   Run only a specific cleanup module"
   echo "  -i, --interactive     Interactively choose cleanup modules"
+  echo "  -y, --yes             Skip the --force confirmation (needed on a non-tty)"
   echo "  --debug               Enable structured debug diagnostics"
   echo "  -h, --help            Show this help"
   echo
@@ -130,6 +131,7 @@ usage_clean() {
   echo "  DAYS_OLD_OVERRIDE=N              Override cleanup age threshold (per-module defaults 7/30/90)"
   echo "  DAYS_OLD_NODE_MODULES=N          Override stale node_modules threshold (default: 30)"
   echo "  MDOCTOR_WORKTREE_SCAN_DEPTH=N    Repo search depth under scope roots for worktrees (default: 4)"
+  echo "  MDOCTOR_ASSUME_YES=true          Skip the --force confirmation (same as --yes)"
 }
 
 # usage_fix — fix command help (targets from the registry).

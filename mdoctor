@@ -522,6 +522,8 @@ cmd_clean() {
         fi
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
+      # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
+      --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
       *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
@@ -551,8 +553,7 @@ cmd_clean() {
   fi
 
   # Full cleanup (MDOCTOR_DEBUG set by the shared parser when --debug).
-  # MDOCTOR_ASSUME_YES is forwarded with its unset-default spelled out; it
-  # only matters to the confirmation gate on the --force path anyway.
+  # MDOCTOR_ASSUME_YES (set by --yes or the env) is forwarded for the --force gate.
   local _args=()
   is_truthy "$force" && _args+=(--force)
   is_truthy "${MDOCTOR_DEBUG:-false}" && _args+=(--debug)
@@ -1294,6 +1295,7 @@ cmd_help() {
   echo "  mdoctor diagnose --debug         # Diagnose with structured debug diagnostics"
   echo "  mdoctor clean                    # Dry-run cleanup"
   echo "  mdoctor clean --force            # Actually clean up"
+  echo "  mdoctor clean --force --yes      # Clean up without the prompt (scripts, CI)"
   echo "  mdoctor clean --debug            # Cleanup with structured debug diagnostics"
   echo "  mdoctor clean -m crash_reports   # Clean only crash reports"
   if is_macos; then
@@ -1329,6 +1331,7 @@ cmd_help() {
   echo "  MDOCTOR_UPDATE_BRANCH            Override update git branch (default: main)"
   echo "  MDOCTOR_BENCH_HOST               Host for the benchmark DNS + HTTPS probes (default: example.com)"
   echo "  MDOCTOR_BENCH_DIR                Disk benchmark scratch dir (default: per-user cache dir)"
+  echo "  MDOCTOR_ASSUME_YES=true          Skip the clean --force confirmation (same as clean --yes)"
   echo "  NO_COLOR                         Disable colored output (any non-empty value)"
   echo "  MDOCTOR_NO_COLOR                 Same as NO_COLOR"
   echo

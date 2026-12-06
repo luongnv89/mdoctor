@@ -715,7 +715,7 @@ confirm_destructive_execution() {
   esac
 
   if [ ! -t 0 ]; then
-    echo "Refusing --force on a non-tty without MDOCTOR_ASSUME_YES=true: no confirmation received, nothing was deleted." >&2
+    echo "Refusing --force on a non-tty without --yes or MDOCTOR_ASSUME_YES=true: no confirmation received, nothing was deleted." >&2
   else
     echo "Aborted: nothing was deleted." >&2
   fi
