@@ -203,10 +203,22 @@ _storage_scan_depdirs() {
   return "$STORAGE_DEP_DOTVENV_RC"
 }
 
+# Per-finding records (issue #265): one "kb|label" entry per reported
+# finding. _storage_emit_actions turns them into size-sorted actions.
+# An emptied entry ("") is a parent whose children took over its record.
+STORAGE_FINDINGS=()
+
+# _storage_record_finding KB LABEL — append one finding record. A '|' in
+# the label (an app name, say) would split the record, so it becomes '/'.
+_storage_record_finding() {
+  STORAGE_FINDINGS+=("${1}|${2//|//}")
+}
+
 # _storage_report LABEL KB [MIN_KB] [WARN_KB]
 # The single measure-compare-classify-report helper (Task 8.6): below MIN_KB
 # the entry is skipped silently, at or above WARN_KB it warns, otherwise it
-# informs. Reported entries accumulate into the run totals.
+# informs. Reported entries accumulate into the run totals and are recorded
+# as findings (issue #265).
 _storage_report() {
   local label="$1"
   local kb="${2:-0}"
@@ -219,11 +231,179 @@ _storage_report() {
   hr=$(kb_to_human "$kb")
   STORAGE_TOTAL_KB=$((STORAGE_TOTAL_KB + kb))
   STORAGE_FOUND_ANY=true
+  _storage_record_finding "$kb" "$label"
   if (( kb >= warn_kb )); then
     status_warn "${label}: ${hr}"
   else
     status_info "${label}: ${hr}"
   fi
+}
+
+# _storage_report_subdirs PARENT_LABEL ROWS [DEEP]
+# Print the "  └─ name: size" breakdown under a parent _storage_report just
+# reported. ROWS are "kb<TAB>path" lines, largest first. With DEEP=true each
+# child also names its own largest subfolder (CoreSimulator/Devices, issue
+# #259). When no mdoctor module cleans the parent as a whole, its children
+# become the findings (each with its own action) and the parent's record is
+# dropped, so actions never count the same bytes twice.
+_storage_report_subdirs() {
+  local parent_label="$1"
+  local rows="$2"
+  local deep="${3:-false}"
+  local parent_idx=$(( ${#STORAGE_FINDINGS[@]} - 1 ))
+  local split=false
+  case "$(_storage_action_hint "$parent_label")" in
+    manual:*) split=true ;;
+  esac
+
+  local sz path name hr extra grand gsz gname recorded=0
+  while IFS=$'\t' read -r sz path; do
+    [ -n "$sz" ] || continue
+    (( sz >= MDOCTOR_REPORT_MIN_KB )) || continue
+    path="${path%/}"
+    name="${path##*/}"
+    hr=$(kb_to_human "$sz")
+    extra=""
+    if is_truthy "$deep"; then
+      grand=$(_scan_dir_for_hogs "$path" 1)
+      if [ -n "$grand" ]; then
+        gsz="${grand%%$'\t'*}"
+        gname="${grand#*$'\t'}"
+        gname="${gname%/}"
+        gname="${gname##*/}"
+        extra=" (largest: ${name}/${gname}, $(kb_to_human "$gsz"))"
+      fi
+    fi
+    if (( sz >= MDOCTOR_REPORT_WARN_KB )); then
+      status_warn "  └─ ${name}: ${hr}${extra}"
+    else
+      status_info "  └─ ${name}: ${hr}${extra}"
+    fi
+    if is_truthy "$split"; then
+      _storage_record_finding "$sz" "${parent_label}/${name}"
+      recorded=$((recorded + 1))
+    fi
+  done <<< "$rows"
+
+  if is_truthy "$split" && (( recorded > 0 && parent_idx >= 0 )); then
+    STORAGE_FINDINGS[parent_idx]=""
+  fi
+  return 0
+}
+
+# _storage_child_sizes DIR — every child directory of DIR (hidden ones
+# included, symlinks skipped) sized once: "kb<TAB>path", largest first.
+# An unmeasurable child is skipped, never ranked as 0 KB (Task 9.4).
+_storage_child_sizes() {
+  local dir="$1"
+  local sub sz
+  for sub in "$dir"/*/ "$dir"/.[!.]*/; do
+    [ -d "$sub" ] || continue
+    [ -L "${sub%/}" ] && continue
+    sz=$(du_size_kb "$sub") || continue
+    printf '%s\t%s\n' "$sz" "${sub%/}"
+  done | sort -rn
+}
+
+# _storage_report_tree LABEL DIR LIMIT [DEEP] — report DIR and its LIMIT
+# largest children. Each child is sized once and the parent is their sum,
+# so a large tree (a 100+ GB ~/.cache) is walked once, not twice.
+_storage_report_tree() {
+  local label="$1"
+  local dir="$2"
+  local limit="${3:-3}"
+  local deep="${4:-false}"
+  local rows sz path total=0
+  rows=$(_storage_child_sizes "$dir")
+  while IFS=$'\t' read -r sz path; do
+    [ -n "$sz" ] && total=$((total + sz))
+  done <<< "$rows"
+  _storage_report "$label" "$total" || return 0
+  _storage_report_subdirs "$label" "$(printf '%s\n' "$rows" | head -n "$limit")" "$deep"
+}
+
+# _storage_action_hint LABEL — what frees a finding's space:
+# "module:<command>" when an mdoctor cleanup module cleans it on this
+# platform, else "manual:<suggestion>" (issue #265). Labels keep the
+# literal "~" the report prints.
+# shellcheck disable=SC2088  # the patterns match the literal "~" in labels
+_storage_action_hint() {
+  local label="$1"
+  case "$label" in
+    "~/.cache/huggingface"*)
+      echo "manual:run 'huggingface-cli delete-cache' to remove models you no longer use" ;;
+    "~/.cache/uv"*)
+      echo "manual:run 'uv cache prune' (or 'uv cache clean' to empty it)" ;;
+    "~/.cache/pre-commit"*)
+      echo "manual:run 'pre-commit gc' (or 'pre-commit clean' to empty it)" ;;
+    "~/.cache/puppeteer"*)
+      echo "manual:delete the browser builds you no longer need under ~/.cache/puppeteer" ;;
+    "~/.cache/pip"|"~/.cache/yarn")
+      echo "module:mdoctor clean -m dev_caches" ;;
+    "~/.cache"|"~/.cache/"*)
+      if is_linux; then
+        echo "module:mdoctor clean -m caches"
+      else
+        echo "manual:delete the caches of tools you no longer use under ${label}"
+      fi ;;
+    "~/.ollama"*)
+      echo "manual:run 'ollama list', then 'ollama rm <model>' for models you no longer use" ;;
+    "~/.Trash")
+      echo "module:mdoctor clean -m trash" ;;
+    "~/Library/Caches"*)
+      echo "module:mdoctor clean -m caches" ;;
+    "~/Library/Developer/Xcode"*)
+      if is_macos; then
+        echo "module:mdoctor clean -m xcode"
+      else
+        echo "manual:review ${label} and remove what you no longer need"
+      fi ;;
+    "~/Library/Developer/CoreSimulator"*)
+      echo "manual:run 'xcrun simctl delete unavailable', then delete simulators you no longer use in Xcode" ;;
+    "~/Library/Containers/com.docker.docker"*|"~/.docker"*)
+      echo "manual:prune Docker data (see the Docker reclaimable sizes above), then shrink the disk image in Docker Desktop settings" ;;
+    "~/Library/CloudStorage"*)
+      echo "manual:make synced files online-only in your cloud provider's app" ;;
+    "Docker images")
+      echo "manual:run 'docker image prune -a' to remove images no container uses" ;;
+    "Docker containers")
+      echo "manual:run 'docker container prune' to remove stopped containers" ;;
+    "Docker volumes")
+      echo "manual:run 'docker volume prune' to remove unused volumes (their data is lost; check first)" ;;
+    "Docker build cache")
+      echo "manual:run 'docker builder prune' to remove the build cache" ;;
+    "node_modules"*|"Cargo registry"*|"Go packages"*|"Maven repository"*|"Gradle caches"*)
+      echo "module:mdoctor clean -m dev_caches" ;;
+    "Python venv"*|"Python .venv"*)
+      echo "manual:delete the virtualenvs of projects you no longer work on" ;;
+    *"conda3/envs")
+      echo "manual:run 'conda env remove -n <name>' for environments you no longer use" ;;
+    "/Applications/"*)
+      echo "manual:uninstall ${label#/Applications/} if you no longer use it" ;;
+    *)
+      echo "manual:review ${label} and remove what you no longer need" ;;
+  esac
+}
+
+# _storage_emit_actions — one action per recorded finding, largest first
+# (issue #265): each names the finding, what frees it and an "up to"
+# estimate (a du size, so an upper bound on what the command frees).
+_storage_emit_actions() {
+  local kb label hr hint n=0
+  while IFS='|' read -r kb label; do
+    [ -n "$kb" ] || continue
+    (( kb >= MDOCTOR_STORAGE_ACTION_MIN_KB )) || break
+    (( n < MDOCTOR_STORAGE_MAX_ACTIONS )) || break
+    hr=$(kb_to_human "$kb")
+    hint=$(_storage_action_hint "$label")
+    case "$hint" in
+      module:*)
+        add_action "${label} (${hr}): run '${hint#module:}' — up to ${hr} reclaimable" ;;
+      *)
+        add_action "${label} (${hr}): no mdoctor module cleans this — ${hint#manual:}; up to ${hr} reclaimable" ;;
+    esac
+    n=$((n + 1))
+  done < <(printf '%s\n' ${STORAGE_FINDINGS[@]+"${STORAGE_FINDINGS[@]}"} | sort -t'|' -k1,1rn)
 }
 
 # _storage_measure LABEL DIR — Task 9.4 measure-or-report wrapper: on
@@ -259,24 +439,15 @@ _storage_scan_appdata() {
       [ "$cat_rc" -eq 0 ] || continue
       # shellcheck disable=SC2088
       if _storage_report "~/Library/${cat}" "$cat_size_kb"; then
-        while IFS=$'\t' read -r sz path; do
-          [ -z "$sz" ] && continue
-          local sub_name
-          sub_name=$(basename "$path")
-          local sub_hr
-          sub_hr=$(kb_to_human "$sz")
-          if (( sz >= MDOCTOR_REPORT_WARN_KB )); then
-            status_warn "  └─ ${sub_name}: ${sub_hr}"
-          elif (( sz >= MDOCTOR_REPORT_MIN_KB )); then
-            status_info "  └─ ${sub_name}: ${sub_hr}"
-          fi
-        done < <(_scan_dir_for_hogs "$cat_dir" 3)
+        # shellcheck disable=SC2088
+        _storage_report_subdirs "~/Library/${cat}" "$(_scan_dir_for_hogs "$cat_dir" 3)"
       fi
     done
   else
-    # Linux: XDG directories
+    # Linux: XDG directories (~/.cache has its own breakdown in
+    # _storage_scan_home, issue #259)
     local xdg_dir
-    for xdg_dir in "${HOME}/.cache" "${HOME}/.local/share" "${HOME}/.config"; do
+    for xdg_dir in "${HOME}/.local/share" "${HOME}/.config"; do
       [ -d "$xdg_dir" ] || continue
       local label="${xdg_dir/#$HOME/~}"
       local xdg_kb
@@ -304,9 +475,11 @@ _storage_scan_applications() {
     if (( sz >= MDOCTOR_REPORT_WARN_KB )); then
       status_warn "  ${app_name}: ${app_hr}"
       STORAGE_FOUND_ANY=true
+      _storage_record_finding "$sz" "/Applications/${app_name}"
     elif (( sz >= 524288 )); then
       status_info "  ${app_name}: ${app_hr}"
       STORAGE_FOUND_ANY=true
+      _storage_record_finding "$sz" "/Applications/${app_name}"
     fi
   done < <(
     for _app in /Applications/*.app/; do
@@ -322,10 +495,14 @@ _storage_scan_applications() {
 _storage_scan_devtools() {
   status_info "Scanning developer tools..."
 
-  local dev_dirs=("${HOME}/.docker")
-  if is_macos; then
-    dev_dirs=("${HOME}/Library/Developer" "${HOME}/.docker")
+  # ~/Library/Developer: name the subfolder behind the total, one level
+  # deeper too (CoreSimulator/Devices, issue #259).
+  if is_macos && [ -d "${HOME}/Library/Developer" ]; then
+    # shellcheck disable=SC2088  # display label keeps the literal tilde
+    _storage_report_tree "~/Library/Developer" "${HOME}/Library/Developer" 3 true
   fi
+
+  local dev_dirs=("${HOME}/.docker")
   local dev_dir
   for dev_dir in "${dev_dirs[@]}"; do
     [ -d "$dev_dir" ] || continue
@@ -353,6 +530,86 @@ _storage_scan_cloud() {
     # shellcheck disable=SC2088  # display label keeps the literal tilde
     _storage_report "~/Library/CloudStorage" "$cloud_kb" || true
   fi
+}
+
+# _storage_scan_home — Category 7 (issue #259): ~/.cache with its largest
+# subfolders, then every other home dot-directory above the report floor
+# (~/.ollama and the like). Dot-dirs another scan already measures are
+# skipped so nothing is counted twice; symlinks are skipped so a
+# directory on another volume is not counted as home usage.
+_storage_scan_home() {
+  status_info "Scanning ~/.cache and home dot-directories..."
+
+  local cache_dir="${HOME}/.cache"
+  if [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ]; then
+    # shellcheck disable=SC2088  # display label keeps the literal tilde
+    _storage_report_tree "~/.cache" "$cache_dir" 5
+  fi
+
+  local skip=" .cache .docker .cargo .m2 .gradle "
+  if is_linux; then
+    skip="${skip}.local .config "
+  fi
+  local d name kb
+  for d in "${HOME}"/.[!.]*/; do
+    [ -d "$d" ] || continue
+    d="${d%/}"
+    [ -L "$d" ] && continue
+    name="${d##*/}"
+    case "$skip" in
+      *" ${name} "*) continue ;;
+    esac
+    # Discovery, not a named target: an unmeasurable dot-dir is skipped
+    # quietly rather than warned about.
+    kb=$(_dir_size_kb "$d") || continue
+    # shellcheck disable=SC2088  # display label keeps the literal tilde
+    _storage_report "~/${name}" "$kb" || true
+  done
+}
+
+# _storage_size_to_kb SIZE — a docker size string in decimal SI units
+# ("57.3GB", "12kB", "0B") to whole KB. Prints nothing and returns 1 for
+# an unknown unit.
+_storage_size_to_kb() {
+  printf '%s\n' "$1" | awk '{
+    n = $1 + 0; u = $1; sub(/^[0-9.]+/, "", u); u = toupper(u)
+    if (u == "B") m = 1; else if (u == "KB") m = 1e3; else if (u == "MB") m = 1e6
+    else if (u == "GB") m = 1e9; else if (u == "TB") m = 1e12; else exit 1
+    printf "%d\n", n * m / 1024
+  }'
+}
+
+# _storage_scan_docker — Category 8 (issue #259): Docker usage per type
+# with its reclaimable size, from one time-capped 'docker system df'.
+# Shown for information and kept out of the scanned total (on macOS the
+# same bytes sit in the Docker Desktop disk image under ~/Library). Each
+# reclaimable size becomes a finding with its own prune action. Skips
+# quietly when docker is missing, the daemon is down or the call times out.
+_storage_scan_docker() {
+  command -v docker >/dev/null 2>&1 || return 0
+  declare -f tcap >/dev/null 2>&1 || return 0
+  local rc=0
+  tcap "$MDOCTOR_DOCKER_TIMEOUT_S" "docker system df probe" \
+    docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' || rc=$?
+  [ "$rc" -eq 0 ] && [ -n "$_TCAP_OUT" ] || return 0
+
+  status_info "Docker disk usage (not added to the total):"
+  local dtype size recl label recl_kb
+  while IFS='|' read -r dtype size recl; do
+    [ -n "$dtype" ] || continue
+    case "$dtype" in
+      Images) label="Docker images" ;;
+      Containers) label="Docker containers" ;;
+      "Local Volumes") label="Docker volumes" ;;
+      "Build Cache") label="Docker build cache" ;;
+      *) label="Docker ${dtype}" ;;
+    esac
+    status_info "  └─ ${label}: ${size:-?} (reclaimable ${recl:-?})"
+    recl_kb=$(_storage_size_to_kb "${recl%% *}") || recl_kb=0
+    if (( ${recl_kb:-0} > MDOCTOR_REPORT_MIN_KB )); then
+      _storage_record_finding "$recl_kb" "$label"
+    fi
+  done <<< "$_TCAP_OUT"
 }
 
 # _storage_scan_nodedeps SEARCH_DIRS... — Category 5: node_modules sweep.
@@ -475,10 +732,13 @@ check_storage() {
   STORAGE_TOTAL_KB=0
   STORAGE_FOUND_ANY=false
   STORAGE_DEP_SCANNED=false
+  STORAGE_FINDINGS=()
 
   _storage_scan_appdata
+  _storage_scan_home
   _storage_scan_applications
   _storage_scan_devtools
+  _storage_scan_docker
   _storage_scan_cloud
 
   local -a search_dirs=()
@@ -495,12 +755,13 @@ check_storage() {
   if is_truthy "$STORAGE_FOUND_ANY"; then
     local grand_hr
     grand_hr=$(kb_to_human "$STORAGE_TOTAL_KB")
-    if (( STORAGE_TOTAL_KB >= MDOCTOR_KB_10GB )); then  # > 10 GB
+    # One action per finding, largest first (issue #265).
+    if (( STORAGE_TOTAL_KB >= MDOCTOR_KB_10GB )); then
       status_warn "Total scanned storage: ${grand_hr}"
-      add_action "Large storage usage detected (${grand_hr}). Run 'mdoctor clean -m dev_caches' to clean developer caches, or 'mdoctor clean' for full cleanup."
-    elif (( STORAGE_TOTAL_KB >= 5242880 )); then  # > 5 GB
+      _storage_emit_actions
+    elif (( STORAGE_TOTAL_KB >= MDOCTOR_KB_5GB )); then
       status_info "Total scanned storage: ${grand_hr}"
-      add_action "Consider running 'mdoctor clean -m dev_caches' to reclaim space from developer caches."
+      _storage_emit_actions
     else
       status_ok "Total scanned storage: ${grand_hr} (manageable)"
     fi
