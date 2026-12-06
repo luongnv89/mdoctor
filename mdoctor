@@ -500,7 +500,7 @@ cmd_check() {
 ########################################
 
 cmd_clean() {
-  local force=false module="" interactive=false assume_yes=false
+  local force=false module="" interactive=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_clean "$@" || return 0
@@ -522,20 +522,11 @@ cmd_clean() {
         fi
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
-      # Issue #264: --yes/-y is the flag form of MDOCTOR_ASSUME_YES=true.
-      # It only answers the --force confirmation gate; without --force the
-      # run stays dry-run and the flag is a no-op.
-      --yes|-y) assume_yes=true; shift ;;
+      # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
+      --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
       *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
-
-  # Exported before dispatch so every arm sees it: -m and -i run the gate
-  # in this process, and the full run forwards it to cleanup.sh below.
-  if is_truthy "$assume_yes"; then
-    MDOCTOR_ASSUME_YES=true
-    export MDOCTOR_ASSUME_YES
-  fi
 
   echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
 
@@ -562,8 +553,7 @@ cmd_clean() {
   fi
 
   # Full cleanup (MDOCTOR_DEBUG set by the shared parser when --debug).
-  # MDOCTOR_ASSUME_YES is forwarded with its unset-default spelled out; it
-  # only matters to the confirmation gate on the --force path anyway.
+  # MDOCTOR_ASSUME_YES (set by --yes or the env) is forwarded for the --force gate.
   local _args=()
   is_truthy "$force" && _args+=(--force)
   is_truthy "${MDOCTOR_DEBUG:-false}" && _args+=(--debug)

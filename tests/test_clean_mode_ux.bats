@@ -216,13 +216,16 @@ _victim() {
 @test "full clean --force --yes passes the confirmation gate on a non-tty (issue #264)" {
   local victim stubs="$TMPHOME/yes-stubs"
   victim="$(_victim yes_full.txt)"
-  # A real full run reaches dev_caches and xcode, which call brew and xcrun
-  # on the host. tests/run.sh stubs only docker/apt-get/sudo, so stub these
-  # two here too: the run stays hermetic and skips a slow `brew cleanup`.
+  # A real full run reaches the dev_caches, xcode and pacman modules, which
+  # call host package tools. tests/run.sh stubs only docker/apt-get/sudo, so
+  # stub the rest here too: the run stays hermetic and skips `brew cleanup`.
   mkdir -p "$stubs"
   cp "$ROOT_DIR/tests/helpers/bin-macos/brew" "$stubs/brew"
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$stubs/xcrun"
-  chmod +x "$stubs/brew" "$stubs/xcrun"
+  local tool
+  for tool in xcrun pacman paccache yay paru; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$stubs/$tool"
+  done
+  chmod +x "$stubs"/*
   # The full run may end "with errors" in a sandbox HOME; the assertions
   # target the gate and the trash victim, not the exit code.
   env -u MDOCTOR_ASSUME_YES PATH="$stubs:$PATH" HOME="$TMPHOME" ./mdoctor clean --force --yes </dev/null \
@@ -230,6 +233,17 @@ _victim() {
   assert_not_contains "$TMPHOME/yes_full.out" "Refusing --force"
   assert_not_contains "$TMPHOME/yes_full.out" "Proceed with deletion"
   assert_contains "$TMPHOME/yes_full.out" "Starting cleanup (force mode"
+  assert_file_not_exists "$victim"
+}
+
+@test "clean -i --force --yes reads the menu from stdin and skips the prompt (issue #264)" {
+  local victim
+  victim="$(_victim yes_interactive.txt)"
+  printf '1\n' | env -u MDOCTOR_ASSUME_YES HOME="$TMPHOME" ./mdoctor clean -i --force --yes \
+    >"$TMPHOME/yes_interactive.out" 2>&1 || fail "clean -i --force --yes failed"
+  assert_contains "$TMPHOME/yes_interactive.out" "Selected: trash"
+  assert_not_contains "$TMPHOME/yes_interactive.out" "Proceed with deletion"
+  assert_not_contains "$TMPHOME/yes_interactive.out" "Refusing --force"
   assert_file_not_exists "$victim"
 }
 
