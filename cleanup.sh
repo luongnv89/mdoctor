@@ -185,7 +185,10 @@ cleanup_force_preflight_summary() {
     "${HOME}/.m2/repository" \
     "${HOME}/.gradle/caches" \
     "${HOME}/go/pkg/mod/cache" \
-    "${HOME}/.cargo/registry/cache"; do
+    "${HOME}/.cargo/registry/cache" \
+    "${HOME}/.cache/uv" \
+    "${HOME}/.cache/pre-commit" \
+    "${HOME}/.cache/puppeteer"; do
     preflight_size_path "$path"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
     if [ -n "$MDOCTOR_SIZE_COVER" ]; then
@@ -256,6 +259,8 @@ cleanup_force_preflight_summary() {
       printf "  - %-45s (could not determine)\n" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)"
     fi
     echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
+    xcode_preview_old_simulators
+    total_kb=$((total_kb + XCODE_PREVIEW_KB))
   fi
 
   if is_debian; then
@@ -282,7 +287,10 @@ cleanup_force_preflight_summary() {
     fi
   fi
 
-  echo "  - docker system prune -af --volumes (size estimate: n/a) — ONLY with MDOCTOR_ALLOW_DOCKER_PRUNE=true; --volumes deletes named volumes (database data, not just caches)"
+  # Docker tiers (issue #260): the safe tier with its reclaim estimate,
+  # then the opt-in volume tier — shared with the dev_caches pre-flight.
+  dev_caches_preview_docker
+  total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
 
   # Whitelist visibility (issue #106): the screen that enumerates paths
   # about to be deleted names the one mechanism that protects a path.

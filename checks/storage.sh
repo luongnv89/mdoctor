@@ -584,18 +584,6 @@ _storage_scan_home() {
   done
 }
 
-# _storage_size_to_kb SIZE — a docker size string in decimal SI units
-# ("57.3GB", "12kB", "0B") to whole KB. Prints nothing and returns 1 for
-# an unknown unit.
-_storage_size_to_kb() {
-  printf '%s\n' "$1" | awk '{
-    n = $1 + 0; u = $1; sub(/^[0-9.]+/, "", u); u = toupper(u)
-    if (u == "B") m = 1; else if (u == "KB") m = 1e3; else if (u == "MB") m = 1e6
-    else if (u == "GB") m = 1e9; else if (u == "TB") m = 1e12; else exit 1
-    printf "%d\n", n * m / 1024
-  }'
-}
-
 # _storage_scan_docker — Category 8 (issue #259): Docker usage per type
 # with its reclaimable size, from one time-capped 'docker system df'.
 # Shown for information and kept out of the scanned total (on macOS the
@@ -622,7 +610,7 @@ _storage_scan_docker() {
       *) label="Docker ${dtype}" ;;
     esac
     status_info "  └─ ${label}: ${size:-?} (reclaimable ${recl:-?})"
-    recl_kb=$(_storage_size_to_kb "${recl%% *}") || recl_kb=0
+    recl_kb=$(docker_size_to_kb "${recl%% *}") || recl_kb=0
     if (( ${recl_kb:-0} > MDOCTOR_REPORT_MIN_KB )); then
       _storage_record_finding "$recl_kb" "$label"
       recorded=$((recorded + 1))

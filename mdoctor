@@ -242,6 +242,12 @@ cmd_clean_preflight_summary_module() {
       fi
       add_path "CoreSimulator caches" "${HOME}/Library/Developer/CoreSimulator/Caches"
       echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
+      if ! declare -f xcode_preview_old_simulators >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/xcode.sh"
+      fi
+      xcode_preview_old_simulators
+      total_kb=$((total_kb + XCODE_PREVIEW_KB))
       ;;
     apt)
       add_path "APT cache" "/var/cache/apt/archives"
@@ -275,18 +281,30 @@ cmd_clean_preflight_summary_module() {
     dev_caches)
       add_path "npm cache" "${HOME}/.npm"
       add_path "pip cache" "${HOME}/.cache/pip"
+      add_path "Yarn cache (v2+)" "${HOME}/.yarn/cache"
       add_path "Yarn cache (classic)" "${HOME}/.cache/yarn"
+      add_path "pnpm store" "${HOME}/.local/share/pnpm/store"
+      add_path "Conda pkgs (miniconda3)" "${HOME}/miniconda3/pkgs"
+      add_path "Conda pkgs (anaconda3)" "${HOME}/anaconda3/pkgs"
       add_path "Maven repo" "${HOME}/.m2/repository"
       add_path "Gradle caches" "${HOME}/.gradle/caches"
       add_path "Go module cache" "${HOME}/go/pkg/mod/cache"
       add_path "Cargo cache" "${HOME}/.cargo/registry/cache"
+      add_path "uv cache" "${HOME}/.cache/uv"
+      add_path "pre-commit cache" "${HOME}/.cache/pre-commit"
+      add_path "Puppeteer browsers" "${HOME}/.cache/puppeteer"
       if is_macos; then
         add_path "Xcode DerivedData" "${HOME}/Library/Developer/Xcode/DerivedData"
       fi
       if command -v brew >/dev/null 2>&1; then
         echo "  - Homebrew cleanup/autoremove (size estimate: n/a)"
       fi
-      echo "  - docker system prune -af --volumes (size estimate: n/a) — ONLY with MDOCTOR_ALLOW_DOCKER_PRUNE=true; --volumes deletes named volumes (database data, not just caches)"
+      if ! declare -f dev_caches_preview_docker >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/dev_caches.sh"
+      fi
+      dev_caches_preview_docker
+      total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
       ;;
   esac
 

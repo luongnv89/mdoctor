@@ -74,6 +74,18 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   named volumes** (database data, not caches). Gated by the opt-in flag
   `MDOCTOR_ALLOW_DOCKER_PRUNE=true` (Task 0.6): without it the prune is
   skipped and logged.
+- `docker builder prune -af` / `docker image prune -af` —
+  `cleanups/dev_caches.sh` (issue #260). The safe Docker tier: removes
+  the build cache and images no container uses, both rebuildable or
+  re-pullable, and **never** volumes. Runs on a forced clean by default;
+  `MDOCTOR_DOCKER_SAFE_PRUNE=false` opts out. Both Docker tiers are
+  skipped when a time-capped `docker info` finds the daemon down.
+- `xcrun simctl delete <UDID>` — `cleanups/xcode.sh` (issue #260).
+  Removes simulator devices on a runtime older than the newest installed
+  runtime of the same platform; a device holds its apps' data. Gated by
+  the opt-in flag `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true`: without it the
+  devices are only listed with their size. Booted devices are never
+  selected.
 - `sudo apt-get clean` / `autoclean` / `autoremove -y` —
   `cleanups/apt.sh:19,22,26`. Runs the system package manager with
   privilege, including an unattended `autoremove` that uninstalls

@@ -147,10 +147,10 @@ EOF
 }
 
 @test "#259 AC3: docker size strings convert to KB" {
-  [ "$(_storage_size_to_kb 57.3GB)" -eq 55957031 ]
-  [ "$(_storage_size_to_kb 2048kB)" -eq 2000 ]
-  [ "$(_storage_size_to_kb 0B)" -eq 0 ]
-  run _storage_size_to_kb 12XB
+  [ "$(docker_size_to_kb 57.3GB)" -eq 55957031 ]
+  [ "$(docker_size_to_kb 2048kB)" -eq 2000 ]
+  [ "$(docker_size_to_kb 0B)" -eq 0 ]
+  run docker_size_to_kb 12XB
   [ "$status" -ne 0 ]
 }
 
