@@ -184,6 +184,7 @@ _load_xcode_module() {
 
 @test "#260 AC5: the full clean --force pre-flight lists the new targets" {
   _docker_stub 0
+  _xcrun_stub
   MDOCTOR_PREFLIGHT_ONLY=true MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./cleanup.sh --force > "$TMPHOME/full.out" 2>&1 || true
   assert_contains "$TMPHOME/full.out" "/.cache/uv"
   assert_contains "$TMPHOME/full.out" "/.cache/pre-commit"
@@ -222,6 +223,25 @@ _load_xcode_module() {
   xcode_preview_old_simulators > "$TMPHOME/prev2.out"
   assert_contains "$TMPHOME/prev2.out" "removed (MDOCTOR_ALLOW_SIMULATOR_PRUNE=true)"
   [ "$XCODE_PREVIEW_KB" -gt 0 ] || fail "opted-in devices should count toward the estimate"
+}
+
+@test "#260 AC4: a failed simctl listing reads as unknown, never as none found" {
+  _load_xcode_module
+  is_macos() { return 0; }
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$TMPHOME/stubs/xcrun"
+  chmod +x "$TMPHOME/stubs/xcrun"
+  export HOME="$TMPHOME"
+  xcode_preview_old_simulators > "$TMPHOME/fail.out"
+  assert_contains "$TMPHOME/fail.out" "could not list (xcrun simctl list failed (exit 3))"
+  assert_not_contains "$TMPHOME/fail.out" "none found"
+}
+
+@test "#260 AC5: a down daemon reads as skipped in the pre-flight, with no df probe" {
+  _docker_stub 1
+  HOME="$TMPHOME" ./mdoctor clean --force -m dev_caches < /dev/null > "$TMPHOME/pf.out" 2>&1 || true
+  assert_contains "$TMPHOME/pf.out" "docker prune skipped (daemon not reachable"
+  assert_not_contains "$STUB_LOG" "system df"
+  assert_not_contains "$STUB_LOG" "prune"
 }
 
 @test "#260 AC4: clean_xcode deletes older-runtime UDIDs only with the opt-in" {

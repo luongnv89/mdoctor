@@ -52,20 +52,32 @@ dev_caches_docker_safe_enabled() {
   return 0
 }
 
+# dev_caches_docker_up — 0 when a time-capped `docker info`
+# (MDOCTOR_DOCKER_TIMEOUT_S) answers; else its exit code (124 = timeout).
+# Gates both tiers and the reclaim probe, so a stopped or hung Docker
+# Desktop can neither run a prune nor stall a pre-flight summary.
+dev_caches_docker_up() {
+  command -v docker >/dev/null 2>&1 || return 127
+  local rc=0
+  mdoctor_timeout "$MDOCTOR_DOCKER_TIMEOUT_S" docker info >/dev/null 2>&1 || rc=$?
+  return "$rc"
+}
+
 # dev_caches_docker_reclaim — sets DOCKER_RECLAIM_BUILD_KB and
 # DOCKER_RECLAIM_IMAGES_KB from the "Build Cache" and "Images"
 # RECLAIMABLE columns of one time-capped `docker system df` (the same
 # source as the storage check). A value stays "" when it could not be
-# determined (docker missing, daemon down, timeout, unknown unit).
-DOCKER_RECLAIM_BUILD_KB="" DOCKER_RECLAIM_IMAGES_KB=""
+# determined (docker missing, timeout, unknown unit). Always returns 0:
+# the empty values carry the failure (callers run under set -e).
+export DOCKER_RECLAIM_BUILD_KB="" DOCKER_RECLAIM_IMAGES_KB=""
 dev_caches_docker_reclaim() {
   DOCKER_RECLAIM_BUILD_KB="" DOCKER_RECLAIM_IMAGES_KB=""
-  command -v docker >/dev/null 2>&1 || return 1
-  declare -f tcap >/dev/null 2>&1 || return 1
+  command -v docker >/dev/null 2>&1 || return 0
+  declare -f tcap >/dev/null 2>&1 || return 0
   local rc=0
   tcap "$MDOCTOR_DOCKER_DF_TIMEOUT_S" "docker system df probe" \
     docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' || rc=$?
-  [ "$rc" -eq 0 ] && [ -n "$_TCAP_OUT" ] || return 1
+  [ "$rc" -eq 0 ] && [ -n "$_TCAP_OUT" ] || return 0
   local dtype recl kb
   while IFS='|' read -r dtype _ recl; do
     kb=$(docker_size_to_kb "${recl%% *}" 2>/dev/null) || kb=""
@@ -90,15 +102,20 @@ dev_caches_size_label() {
 # summary (mdoctor clean -m dev_caches --force and the full clean
 # --force), each with its estimated size. Adds the safe tier's measured
 # reclaim to DEV_CACHES_PREVIEW_KB; the opt-in volume tier is never sized.
-DEV_CACHES_PREVIEW_KB=0
+export DEV_CACHES_PREVIEW_KB=0
 dev_caches_preview_docker() {
   DEV_CACHES_PREVIEW_KB=0
   command -v docker >/dev/null 2>&1 || return 0
+  local up_rc=0
+  dev_caches_docker_up || up_rc=$?
+  if [ "$up_rc" -ne 0 ]; then
+    echo "  - docker prune skipped (daemon not reachable: docker info exit ${up_rc}, timeout ${MDOCTOR_DOCKER_TIMEOUT_S}s)"
+    return 0
+  fi
   if dev_caches_docker_safe_enabled; then
-    dev_caches_docker_reclaim || true
+    dev_caches_docker_reclaim
     printf '  - %s (%s)\n' "docker builder prune -af (build cache)" "$(dev_caches_size_label "$DOCKER_RECLAIM_BUILD_KB")"
     printf '  - %s (%s)\n' "docker image prune -af (unused images)" "$(dev_caches_size_label "$DOCKER_RECLAIM_IMAGES_KB")"
-    # shellcheck disable=SC2034  # read by the pre-flight summaries in mdoctor and cleanup.sh
     DEV_CACHES_PREVIEW_KB=$(( ${DOCKER_RECLAIM_BUILD_KB:-0} + ${DOCKER_RECLAIM_IMAGES_KB:-0} ))
   else
     echo "  - docker builder/image prune skipped (MDOCTOR_DOCKER_SAFE_PRUNE=false)"
@@ -208,21 +225,31 @@ clean_dev_caches() {
   # (database data, not caches), so it sits behind an explicit opt-in
   # and never runs by default.
   local _docker_rc=0
-  if command -v docker >/dev/null 2>&1; then
-    mdoctor_timeout "$MDOCTOR_DOCKER_TIMEOUT_S" docker info >/dev/null 2>&1 || _docker_rc=$?
-  fi
-  if ! command -v docker >/dev/null 2>&1; then
+  dev_caches_docker_up || _docker_rc=$?
+  if [ "$_docker_rc" -eq 127 ]; then
     log "Docker not found; skipping."
   elif [ "$_docker_rc" -ne 0 ]; then
     log "Docker daemon not reachable (docker info exit ${_docker_rc}, timeout ${MDOCTOR_DOCKER_TIMEOUT_S}s); skipping prune."
   else
     if dev_caches_docker_safe_enabled; then
-      dev_caches_docker_reclaim || true
+      dev_caches_docker_reclaim
+      local _prune_rc
       log "Docker build cache: $(dev_caches_size_label "$DOCKER_RECLAIM_BUILD_KB") reclaimable."
-      run_cmd_args docker builder prune -af || rc=$?
+      _prune_rc=0
+      run_cmd_args docker builder prune -af || _prune_rc=$?
+      if [ "$_prune_rc" -eq 0 ]; then
+        total_kb=$(( total_kb + ${DOCKER_RECLAIM_BUILD_KB:-0} ))
+      else
+        rc="$_prune_rc"
+      fi
       log "Docker unused images: $(dev_caches_size_label "$DOCKER_RECLAIM_IMAGES_KB") reclaimable."
-      run_cmd_args docker image prune -af || rc=$?
-      total_kb=$(( total_kb + ${DOCKER_RECLAIM_BUILD_KB:-0} + ${DOCKER_RECLAIM_IMAGES_KB:-0} ))
+      _prune_rc=0
+      run_cmd_args docker image prune -af || _prune_rc=$?
+      if [ "$_prune_rc" -eq 0 ]; then
+        total_kb=$(( total_kb + ${DOCKER_RECLAIM_IMAGES_KB:-0} ))
+      else
+        rc="$_prune_rc"
+      fi
     else
       log "Docker build cache/image prune skipped (MDOCTOR_DOCKER_SAFE_PRUNE=false)."
     fi

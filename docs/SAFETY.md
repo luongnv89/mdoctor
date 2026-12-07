@@ -81,8 +81,8 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   `MDOCTOR_DOCKER_SAFE_PRUNE=false` opts out. Both Docker tiers are
   skipped when a time-capped `docker info` finds the daemon down.
 - `xcrun simctl delete <UDID>` — `cleanups/xcode.sh` (issue #260).
-  Removes simulator devices on a runtime older than the newest installed
-  runtime of the same platform; a device holds its apps' data. Gated by
+  Removes simulator devices on a runtime older than the newest runtime
+  of the same platform that has devices; a device holds its apps' data. Gated by
   the opt-in flag `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true`: without it the
   devices are only listed with their size. Booted devices are never
   selected.

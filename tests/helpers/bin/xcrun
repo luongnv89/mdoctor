@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stub for `xcrun` (issue #260): records argv and prints nothing, so
+# `simctl list devices` finds no simulators and `simctl delete` never
+# touches a real device. Tests needing a device list install their own.
+if [ -n "${MDOCTOR_STUB_LOG:-}" ]; then
+  printf 'xcrun %s\n' "$*" >>"$MDOCTOR_STUB_LOG"
+fi
+exit 0
