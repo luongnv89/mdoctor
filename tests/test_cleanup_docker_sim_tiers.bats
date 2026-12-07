@@ -208,6 +208,15 @@ _load_xcode_module() {
   done
 }
 
+@test "#260 AC4: an empty newer runtime section never makes the runtime in use look old" {
+  _load_xcode_module
+  out="$(printf '%s\n' '== Devices ==' '-- iOS 17.5 --' '    iPhone 15 (11111111-AAAA-BBBB-CCCC-000000000001) (Shutdown)' '-- iOS 18.0 --' '-- watchOS 10.0 --' '    Apple Watch (11111111-AAAA-BBBB-CCCC-000000000009) (Shutdown)' '-- watchOS 11.0 --' '    Apple Watch Ultra (11111111-AAAA-BBBB-CCCC-00000000000A) (Booted)' | xcode_parse_old_runtime_simulators)"
+  # iOS 18.0 has no devices: iOS 17.5 is the newest runtime in use.
+  if printf '%s\n' "$out" | grep -q 000000000001; then fail "iOS 17.5 device selected: $out"; fi
+  # A Booted device still marks watchOS 11.0 as in use: 10.0 is older.
+  printf '%s\n' "$out" | grep -q '000000000009	watchOS 10.0	Apple Watch$' || fail "watchOS 10.0 device missing: $out"
+}
+
 @test "#260 AC4: preview lists older-runtime simulators with sizes; total only with the opt-in" {
   _load_xcode_module
   _xcrun_stub

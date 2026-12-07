@@ -39,7 +39,7 @@ fi
 # xcode_parse_old_runtime_simulators — reads `xcrun simctl list devices`
 # text on stdin and prints one "UDID<TAB>PLATFORM VERSION<TAB>NAME" line
 # per Shutdown device whose runtime is older than the newest runtime of
-# its platform. Booted devices and "-- Unavailable: … --" sections (the
+# its platform that has at least one device. Booted devices and "-- Unavailable: … --" sections (the
 # job of `simctl delete unavailable`) are skipped. Versions compare
 # numerically per component (9.0 < 26.5). Pure awk (Bash 3.2 floor).
 xcode_parse_old_runtime_simulators() {
@@ -60,13 +60,17 @@ xcode_parse_old_runtime_simulators() {
       k = split(sec, w, " ")
       if (k != 2 || w[2] !~ /^[0-9]+(\.[0-9]+)*$/) next
       plat = w[1]; ver = w[2]
-      if (!(plat in best) || vercmp(ver, best[plat]) > 0) best[plat] = ver
       next
     }
     /^==/ { plat = ""; next }
-    plat != "" && /\(Shutdown\)[[:space:]]*$/ {
+    plat != "" {
       if (!match($0, /\([0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f]+\)/)) next
       if (RLENGTH != 38) next
+      # Any device (any state) makes its runtime count toward the newest;
+      # an empty header never does, so a device-less newer runtime cannot
+      # turn the runtime in use into an "older" one.
+      if (!(plat in best) || vercmp(ver, best[plat]) > 0) best[plat] = ver
+      if ($0 !~ /\(Shutdown\)[[:space:]]*$/) next
       udid = substr($0, RSTART + 1, 36)
       name = substr($0, 1, RSTART - 1)
       sub(/^[[:space:]]+/, "", name); sub(/[[:space:]]+$/, "", name)

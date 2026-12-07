@@ -105,7 +105,10 @@ dev_caches_size_label() {
 export DEV_CACHES_PREVIEW_KB=0
 dev_caches_preview_docker() {
   DEV_CACHES_PREVIEW_KB=0
-  command -v docker >/dev/null 2>&1 || return 0
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "  - docker not found; Docker tiers skipped"
+    return 0
+  fi
   local up_rc=0
   dev_caches_docker_up || up_rc=$?
   if [ "$up_rc" -ne 0 ]; then
