@@ -204,7 +204,13 @@ clean_dev_caches() {
     _clean_cache "Yarn cache (Library)" "${HOME}/Library/Caches/Yarn"
     _clean_cache "pnpm store (Library)" "${HOME}/Library/pnpm/store"
     _clean_cache "pip cache (Library)" "${HOME}/Library/Caches/pip"
-    _clean_cache "Homebrew cache" "${HOME}/Library/Caches/Homebrew"
+    # Homebrew keeps symlinks in its cache that the safety layer blocks on
+    # every run; `brew cleanup -s` below owns that cache (issue #262).
+    if command -v brew >/dev/null 2>&1; then
+      log "Homebrew cache: left to brew cleanup (${HOME}/Library/Caches/Homebrew)."
+    else
+      _clean_cache "Homebrew cache" "${HOME}/Library/Caches/Homebrew"
+    fi
     _clean_cache "CocoaPods cache" "${HOME}/Library/Caches/CocoaPods"
     _clean_cache "Xcode DerivedData" "${HOME}/Library/Developer/Xcode/DerivedData"
   fi
