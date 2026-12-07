@@ -46,11 +46,12 @@ _caches_running_app() {
 # _caches_skip_entry PATH — safe_remove_children skip hook: rc 0 keeps
 # PATH. Deleting a cache under a running app can break that app, so its
 # cache is skipped and reported (issue #261). Homebrew's cache is left to
-# `brew cleanup`, which dev_caches runs (issue #262).
+# `brew cleanup`, which dev_caches runs (issue #262) — on macOS and for
+# Linuxbrew (~/.cache/Homebrew) alike.
 _caches_skip_entry() {
   local entry="${1-}" name proc=""
   name="${entry##*/}"
-  if [ "$name" = "Homebrew" ] && is_macos && command -v brew >/dev/null 2>&1; then
+  if [ "$name" = "Homebrew" ] && command -v brew >/dev/null 2>&1; then
     log "Skipping ${entry}: left to brew cleanup."
     return 0
   fi

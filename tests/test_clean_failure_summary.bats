@@ -201,3 +201,24 @@ _safety_shell() {
   fi
   [ -L "$hb/pkg--1.0.tar.gz" ] || fail "Homebrew symlink was touched"
 }
+
+@test "clean -i --force: one summary across modules, first failure's exit code (#261)" {
+  _skip_if_root
+  local cache out="$TMPHOME/clean-i.out" rc=0 idx_trash idx_caches
+  cache="$(_cache_dir)"
+  _poison "$cache" 2
+  # Module numbers differ per platform: read them off the picker.
+  printf '\n' | HOME="$TMPHOME" ./mdoctor clean -i >"$TMPHOME/menu.out" 2>&1 || true
+  idx_trash="$(sed -n 's/^ *\[\([0-9]*\)\] trash .*/\1/p' "$TMPHOME/menu.out")"
+  idx_caches="$(sed -n 's/^ *\[\([0-9]*\)\] caches .*/\1/p' "$TMPHOME/menu.out")"
+  [ -n "$idx_trash" ] && [ -n "$idx_caches" ] || fail "picker indices not found: $(cat "$TMPHOME/menu.out")"
+  printf '%s,%s\n' "$idx_caches" "$idx_trash" | MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" \
+    ./mdoctor clean -i --force >"$out" 2>&1 || rc=$?
+  [ "$rc" -eq 24 ] || fail "expected exit 24, got $rc: $(cat "$out")"
+  # The module after the failing one still ran, and one summary printed.
+  assert_contains "$out" "Running cleanup module: trash"
+  local n
+  n="$(grep -c 'Failed targets (' "$out")"
+  [ "$n" -eq 1 ] || fail "expected one summary, got $n: $(cat "$out")"
+  assert_contains "$out" "Interactive cleanup finished with errors"
+}

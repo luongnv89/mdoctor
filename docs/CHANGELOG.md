@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
-- `clean` no longer reads as aborted by one undeletable file: every module still runs, the run ends with a "Failed targets" summary (each target with its reason) and a "Skipped targets" list, and the exit code is the first failure's code instead of the last one's; the footer names every failing module. `clean -m` and `clean -i` print the same summary. The `caches` module skips (and lists) the cache of an app that is running, e.g. `claude-cli-nodejs` while `claude` runs (#261)
+- `clean` no longer reads as aborted by one undeletable file: every module still runs, the run ends with a "Failed targets" summary (each target with its reason) and a "Skipped targets" list, and the exit code is the first failure's code instead of the last one's; the footer names every failing module. `clean -m` and `clean -i` print the same summary. The `caches` module skips (and lists) the cache of an app that is running, matched best-effort by exact process name (the entry name, the last segment of a bundle id, or the first word of a hyphenated name), e.g. `claude-cli-nodejs` while `claude` runs (#261)
 
 ### Changed
 - Cleanup deletion errors are aggregated: instead of one `rm: … Permission denied` line per file, each target prints one line such as `812 file(s) not removed in <path>: permission denied (3 entries, first: <entry>)`, and each hint prints once per run. The per-file list stays in the log file, the operations log and `--debug` output. Homebrew's cache is left to `brew cleanup` when `brew` is installed, so its symlinks no longer report `SYMLINK_BLOCKED` on every run (#262)
