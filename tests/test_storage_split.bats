@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 #
 # Regression test for Task 8.6 (#80):
-#   check_storage delegates to six named scan functions plus one report
+#   check_storage delegates to named scan functions (six, plus the home
+#   and Docker scans of #259) and one report
 #   helper; the parallel label/path arrays (with placeholders and a magic
 #   starting index) are a single delimited list where front-insertion
 #   labels correctly.
@@ -35,17 +36,17 @@ setup() {
   init_colors >/dev/null 2>&1 || true
 }
 
-@test "check_storage is under 60 lines and delegates to six scans plus reporter" {
+@test "check_storage is under 60 lines and delegates to eight scans plus reporter" {
   start=$(grep -n '^check_storage()' "$ROOT_DIR/checks/storage.sh" | cut -d: -f1)
   body=$(sed -n "${start},/^}/p" "$ROOT_DIR/checks/storage.sh")
   count=$(printf '%s\n' "$body" | wc -l | tr -d ' ')
   [ "$count" -lt 60 ]
-  for fn in _storage_scan_appdata _storage_scan_applications _storage_scan_devtools _storage_scan_cloud _storage_scan_nodedeps _storage_scan_devcaches; do
+  for fn in _storage_scan_appdata _storage_scan_home _storage_scan_applications _storage_scan_devtools _storage_scan_docker _storage_scan_cloud _storage_scan_nodedeps _storage_scan_devcaches; do
     grep -q "^${fn}()" "$ROOT_DIR/checks/storage.sh" || fail "missing $fn"
     printf '%s\n' "$body" | grep -q "$fn" || fail "check_storage does not call $fn"
   done
   grep -q "^_storage_report()" "$ROOT_DIR/checks/storage.sh" || fail "missing report helper"
-  for fn in _storage_scan_appdata _storage_scan_devtools _storage_scan_cloud _storage_scan_nodedeps _storage_scan_devcaches _storage_scan_static_caches; do
+  for fn in _storage_scan_appdata _storage_scan_home _storage_scan_devtools _storage_scan_cloud _storage_scan_nodedeps _storage_scan_devcaches _storage_scan_static_caches; do
     fn_body=$(sed -n "/^${fn}()/,/^}/p" "$ROOT_DIR/checks/storage.sh")
     printf '%s\n' "$fn_body" | grep -q "_storage_report" || fail "$fn does not use the report helper"
   done

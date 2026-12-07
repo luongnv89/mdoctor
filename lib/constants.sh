@@ -168,6 +168,7 @@ export MDOCTOR_BYTES_PER_KB=1024
 export MDOCTOR_KB_PER_MB=1024
 export MDOCTOR_KB_PER_GB=1048576
 export MDOCTOR_KB_10GB=$(( MDOCTOR_KB_PER_GB * 10 ))
+export MDOCTOR_KB_5GB=$(( MDOCTOR_KB_PER_GB * 5 ))
 
 ########################################
 # REPORT THRESHOLDS (storage-style scans)
@@ -176,6 +177,11 @@ export MDOCTOR_KB_10GB=$(( MDOCTOR_KB_PER_GB * 10 ))
 # Below MIN_KB an entry is skipped silently; at/above WARN_KB it warns.
 export MDOCTOR_REPORT_MIN_KB=102400
 export MDOCTOR_REPORT_WARN_KB="$MDOCTOR_KB_PER_GB"
+
+# Storage actions (issue #265): one action per finding, largest first,
+# for findings of at least ACTION_MIN_KB, at most MAX_ACTIONS of them.
+export MDOCTOR_STORAGE_ACTION_MIN_KB="$MDOCTOR_KB_PER_GB"
+export MDOCTOR_STORAGE_MAX_ACTIONS=8
 
 ########################################
 # TIMEOUTS (seconds)
@@ -220,6 +226,9 @@ export MDOCTOR_DEV_FIND_TIMEOUT_S=60
 export MDOCTOR_REGISTRY_TIMEOUT_S="${MDOCTOR_REGISTRY_TIMEOUT_S:-30}"
 export MDOCTOR_UPDATE_TIMEOUT_S="${MDOCTOR_UPDATE_TIMEOUT_S:-60}"
 export MDOCTOR_DOCKER_TIMEOUT_S="${MDOCTOR_DOCKER_TIMEOUT_S:-5}"
+# 'docker system df' sizes every image, volume and build cache, so its
+# timeout is longer than the daemon liveness probe's (issue #259).
+export MDOCTOR_DOCKER_DF_TIMEOUT_S="${MDOCTOR_DOCKER_DF_TIMEOUT_S:-20}"
 export MDOCTOR_DNS_TIMEOUT_S="${MDOCTOR_DNS_TIMEOUT_S:-5}"
 export MDOCTOR_NET_TIMEOUT_S="${MDOCTOR_NET_TIMEOUT_S:-15}"
 export MDOCTOR_CMD_TIMEOUT_S="${MDOCTOR_CMD_TIMEOUT_S:-10}"

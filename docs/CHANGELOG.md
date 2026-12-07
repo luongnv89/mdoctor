@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `mdoctor check -m storage` now reports `~/.cache` with its largest subfolders, `~/.ollama` and every other home dot-directory above the report floor (directories other scans already measure are skipped), Docker usage per type (images, containers, volumes, build cache) with its reclaimable size from one time-capped `docker system df`, and the subfolder behind `~/Library/Developer` one level down (e.g. `CoreSimulator/Devices`) (#259)
+
+### Changed
+- Storage check actions are tied to findings: each action names the finding, the command that frees it (an `mdoctor clean -m <module>` only where a module cleans it on this platform, else a manual suggestion such as `docker builder prune` or `huggingface-cli delete-cache`) and an "up to" reclaimable size, ordered largest first and capped at 8. The generic "run 'mdoctor clean'" action is gone (#265)
 - `mdoctor clean --yes` (`-y`): confirms `clean --force` without a prompt, for scripts and agents on a non-tty; the flag form of `MDOCTOR_ASSUME_YES=true`, which `mdoctor --help` and `mdoctor clean --help` now document. A non-tty `--force` without either still refuses and deletes nothing (#264)
 - `worktrees` cleanup module (`mdoctor clean -m worktrees [--force]`, opt-in, never part of a full `clean`): scans every git repository under the cleanup scope roots for linked worktrees and removes only the ones that are safe to delete — clean (untracked included), unlocked, no operation in progress, no submodules, HEAD reachable from a ref, only regenerable ignored files (e.g. `node_modules`, `.venv`; a `.env` keeps the worktree), and inactive for `DAYS_OLD` days (default 7). Removal is `git worktree remove` without `--force`, stale entries whose directory is gone are cleared with `git worktree prune`, and branches are always kept
 
