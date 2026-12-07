@@ -272,3 +272,40 @@ EOF
     [[ "$a" != *"Large storage usage detected"* ]] || fail "generic action still emitted"
   done
 }
+
+@test "#265: Docker reclaimable findings replace the Docker Desktop disk image record" {
+  _docker_stub "$BATS_TEST_TMPDIR/dbin" 0
+  _storage_record_finding 900000 "~/Library/Containers/com.docker.docker"
+  _storage_record_finding 800000 "~/Library/Containers/com.other"
+
+  PATH="$BATS_TEST_TMPDIR/dbin:$PATH" _storage_scan_docker >/dev/null 2>&1
+
+  ! _findings | grep -q 'com.docker.docker$'
+  _findings | grep -q '|~/Library/Containers/com.other$'
+  _findings | grep -q '|Docker images$'
+}
+
+@test "#265: Docker actions are emitted even when the scanned total is small" {
+  _docker_stub "$BATS_TEST_TMPDIR/dbin" 0
+  _storage_scan_appdata() { :; }
+  _storage_scan_applications() { :; }
+  _storage_scan_devtools() { :; }
+  _storage_scan_cloud() { :; }
+  _storage_scan_home() { :; }
+  MDOCTOR_STORAGE_ACTION_MIN_KB=$MDOCTOR_KB_PER_GB
+
+  PATH="$BATS_TEST_TMPDIR/dbin:$PATH" check_storage >/dev/null 2>&1
+
+  [ "${#ACTIONS[@]}" -ge 2 ]
+  [[ "${ACTIONS[0]}" == "Docker images ("*"docker image prune -a"* ]]
+  [[ "${ACTIONS[1]}" == "Docker build cache ("*"docker builder prune"* ]]
+}
+
+@test "#259: a home dot-dir warns only at 10 GB; below that it is listed as info" {
+  _blob "$HOME/.mid/f.bin" 64
+  MDOCTOR_KB_10GB=128
+  MDOCTOR_REPORT_WARN_KB=1
+
+  out=$(_storage_scan_home 2>&1)
+  [[ "$out" == *"ℹ️ ~/.mid:"* ]] || fail "dot-dir below the 10 GB warn line should be info: $out"
+}

@@ -239,40 +239,32 @@ _storage_report() {
   fi
 }
 
-# _storage_report_subdirs PARENT_LABEL ROWS [DEEP]
+# _storage_report_subdirs PARENT_LABEL ROWS
 # Print the "  └─ name: size" breakdown under a parent _storage_report just
-# reported. ROWS are "kb<TAB>path" lines, largest first. With DEEP=true each
-# child also names its own largest subfolder (CoreSimulator/Devices, issue
-# #259). When no mdoctor module cleans the parent as a whole, its children
+# reported. ROWS are "kb<TAB>path" lines, largest first; a row with a third
+# and fourth column ("<TAB>kb<TAB>path" of the child's own largest
+# subfolder) also names that subfolder (CoreSimulator/Devices, issue #259). When no mdoctor module cleans the parent as a whole, its children
 # become the findings (each with its own action) and the parent's record is
 # dropped, so actions never count the same bytes twice.
 _storage_report_subdirs() {
   local parent_label="$1"
   local rows="$2"
-  local deep="${3:-false}"
   local parent_idx=$(( ${#STORAGE_FINDINGS[@]} - 1 ))
   local split=false
   case "$(_storage_action_hint "$parent_label")" in
     manual:*) split=true ;;
   esac
 
-  local sz path name hr extra grand gsz gname recorded=0
-  while IFS=$'\t' read -r sz path; do
+  local sz path gsz gpath name hr extra recorded=0
+  while IFS=$'\t' read -r sz path gsz gpath; do
     [ -n "$sz" ] || continue
     (( sz >= MDOCTOR_REPORT_MIN_KB )) || continue
     path="${path%/}"
     name="${path##*/}"
     hr=$(kb_to_human "$sz")
     extra=""
-    if is_truthy "$deep"; then
-      grand=$(_scan_dir_for_hogs "$path" 1)
-      if [ -n "$grand" ]; then
-        gsz="${grand%%$'\t'*}"
-        gname="${grand#*$'\t'}"
-        gname="${gname%/}"
-        gname="${gname##*/}"
-        extra=" (largest: ${name}/${gname}, $(kb_to_human "$gsz"))"
-      fi
+    if [ -n "${gsz:-}" ] && [ -n "${gpath:-}" ]; then
+      extra=" (largest: ${name}/${gpath##*/}, $(kb_to_human "$gsz"))"
     fi
     if (( sz >= MDOCTOR_REPORT_WARN_KB )); then
       status_warn "  └─ ${name}: ${hr}${extra}"
@@ -291,18 +283,30 @@ _storage_report_subdirs() {
   return 0
 }
 
-# _storage_child_sizes DIR — every child directory of DIR (hidden ones
-# included, symlinks skipped) sized once: "kb<TAB>path", largest first.
-# An unmeasurable child is skipped, never ranked as 0 KB (Task 9.4).
+# _storage_child_sizes DIR [DEEP] — every child directory of DIR (hidden
+# ones included, symlinks skipped) sized once: "kb<TAB>path", largest
+# first. An unmeasurable child is skipped, never ranked as 0 KB (Task 9.4).
+# With DEEP=true each child is instead the sum of its own children, and
+# the row gains "<TAB>kb<TAB>path" for the largest of them — still one
+# walk of the tree, not one per level.
 _storage_child_sizes() {
   local dir="$1"
-  local sub sz
+  local deep="${2:-false}"
+  local sub sz grows top
   for sub in "$dir"/*/ "$dir"/.[!.]*/; do
     [ -d "$sub" ] || continue
     [ -L "${sub%/}" ] && continue
-    sz=$(du_size_kb "$sub") || continue
-    printf '%s\t%s\n' "$sz" "${sub%/}"
-  done | sort -rn
+    if is_truthy "$deep"; then
+      grows=$(_storage_child_sizes "${sub%/}")
+      [ -n "$grows" ] || continue
+      sz=$(printf '%s\n' "$grows" | awk -F'\t' '{ s += $1 } END { print s + 0 }')
+      top="${grows%%$'\n'*}"
+      printf '%s\t%s\t%s\n' "$sz" "${sub%/}" "$top"
+    else
+      sz=$(du_size_kb "$sub") || continue
+      printf '%s\t%s\n' "$sz" "${sub%/}"
+    fi
+  done | sort -t$'\t' -k1,1rn
 }
 
 # _storage_report_tree LABEL DIR LIMIT [DEEP] — report DIR and its LIMIT
@@ -314,12 +318,12 @@ _storage_report_tree() {
   local limit="${3:-3}"
   local deep="${4:-false}"
   local rows sz path total=0
-  rows=$(_storage_child_sizes "$dir")
-  while IFS=$'\t' read -r sz path; do
+  rows=$(_storage_child_sizes "$dir" "$deep")
+  while IFS=$'\t' read -r sz path _; do
     [ -n "$sz" ] && total=$((total + sz))
   done <<< "$rows"
   _storage_report "$label" "$total" || return 0
-  _storage_report_subdirs "$label" "$(printf '%s\n' "$rows" | head -n "$limit")" "$deep"
+  _storage_report_subdirs "$label" "$(printf '%s\n' "$rows" | head -n "$limit")"
 }
 
 # _storage_action_hint LABEL — what frees a finding's space:
@@ -345,6 +349,14 @@ _storage_action_hint() {
         echo "module:mdoctor clean -m caches"
       else
         echo "manual:delete the caches of tools you no longer use under ${label}"
+      fi ;;
+    "~/.npm"|"~/.yarn"|"~/.yarn/"*)
+      echo "module:mdoctor clean -m dev_caches" ;;
+    "~/Library/Application Support/MobileSync"*)
+      if is_macos; then
+        echo "module:mdoctor clean -m ios_backups"
+      else
+        echo "manual:review ${label} and remove what you no longer need"
       fi ;;
     "~/.ollama"*)
       echo "manual:run 'ollama list', then 'ollama rm <model>' for models you no longer use" ;;
@@ -560,10 +572,11 @@ _storage_scan_home() {
       *" ${name} "*) continue ;;
     esac
     # Discovery, not a named target: an unmeasurable dot-dir is skipped
-    # quietly rather than warned about.
+    # quietly rather than warned about, and only a 10 GB+ one warns, so a
+    # home full of small tool dirs does not sink the health score.
     kb=$(_dir_size_kb "$d") || continue
     # shellcheck disable=SC2088  # display label keeps the literal tilde
-    _storage_report "~/${name}" "$kb" || true
+    _storage_report "~/${name}" "$kb" "$MDOCTOR_REPORT_MIN_KB" "$MDOCTOR_KB_10GB" || true
   done
 }
 
@@ -589,7 +602,7 @@ _storage_scan_docker() {
   command -v docker >/dev/null 2>&1 || return 0
   declare -f tcap >/dev/null 2>&1 || return 0
   local rc=0
-  tcap "$MDOCTOR_DOCKER_TIMEOUT_S" "docker system df probe" \
+  tcap "$MDOCTOR_DOCKER_DF_TIMEOUT_S" "docker system df probe" \
     docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' || rc=$?
   [ "$rc" -eq 0 ] && [ -n "$_TCAP_OUT" ] || return 0
 
@@ -610,6 +623,17 @@ _storage_scan_docker() {
       _storage_record_finding "$recl_kb" "$label"
     fi
   done <<< "$_TCAP_OUT"
+
+  # The Docker Desktop disk image holds these same bytes: once the
+  # per-type reclaimable sizes are findings, its own record would count
+  # them twice in the actions.
+  local i
+  for (( i = 0; i < ${#STORAGE_FINDINGS[@]}; i++ )); do
+    # shellcheck disable=SC2088  # matches the literal "~" in the label
+    case "${STORAGE_FINDINGS[i]#*|}" in
+      "~/Library/Containers/com.docker.docker") STORAGE_FINDINGS[i]="" ;;
+    esac
+  done
 }
 
 # _storage_scan_nodedeps SEARCH_DIRS... — Category 5: node_modules sweep.
@@ -755,17 +779,18 @@ check_storage() {
   if is_truthy "$STORAGE_FOUND_ANY"; then
     local grand_hr
     grand_hr=$(kb_to_human "$STORAGE_TOTAL_KB")
-    # One action per finding, largest first (issue #265).
     if (( STORAGE_TOTAL_KB >= MDOCTOR_KB_10GB )); then
       status_warn "Total scanned storage: ${grand_hr}"
-      _storage_emit_actions
     elif (( STORAGE_TOTAL_KB >= MDOCTOR_KB_5GB )); then
       status_info "Total scanned storage: ${grand_hr}"
-      _storage_emit_actions
     else
       status_ok "Total scanned storage: ${grand_hr} (manageable)"
     fi
   else
     status_ok "No major storage hogs found."
   fi
+
+  # One action per finding, largest first (issue #265) — Docker's
+  # reclaimable findings sit outside the total, so this is not gated on it.
+  _storage_emit_actions
 }

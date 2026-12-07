@@ -226,6 +226,9 @@ export MDOCTOR_DEV_FIND_TIMEOUT_S=60
 export MDOCTOR_REGISTRY_TIMEOUT_S="${MDOCTOR_REGISTRY_TIMEOUT_S:-30}"
 export MDOCTOR_UPDATE_TIMEOUT_S="${MDOCTOR_UPDATE_TIMEOUT_S:-60}"
 export MDOCTOR_DOCKER_TIMEOUT_S="${MDOCTOR_DOCKER_TIMEOUT_S:-5}"
+# 'docker system df' sizes every image, volume and build cache, so its
+# timeout is longer than the daemon liveness probe's (issue #259).
+export MDOCTOR_DOCKER_DF_TIMEOUT_S=20
 export MDOCTOR_DNS_TIMEOUT_S="${MDOCTOR_DNS_TIMEOUT_S:-5}"
 export MDOCTOR_NET_TIMEOUT_S="${MDOCTOR_NET_TIMEOUT_S:-15}"
 export MDOCTOR_CMD_TIMEOUT_S="${MDOCTOR_CMD_TIMEOUT_S:-10}"
