@@ -190,11 +190,12 @@ _safety_shell() {
 }
 
 @test "dry run records no failures (#261)" {
-  local cache
+  local cache out
   cache="$(_cache_dir)"
   mkdir -p "$cache/x"
-  run _safety_shell "DRY_RUN=true; safety_ledger_reset; safety_record_failure 24 '$cache/x' boom; safety_ledger_failure_count"
-  [ "$output" = "0" ] || fail "dry run recorded a failure: $output"
+  # stdout only: coverage tooling (kcov) writes noise to stderr.
+  out="$(_safety_shell "DRY_RUN=true; safety_ledger_reset; safety_record_failure 24 '$cache/x' boom; safety_ledger_failure_count" 2>/dev/null)"
+  [ "$out" = "0" ] || fail "dry run recorded a failure: $out"
 }
 
 @test "Homebrew cache is left to brew cleanup: no SYMLINK_BLOCKED (#262)" {
