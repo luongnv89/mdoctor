@@ -309,3 +309,21 @@ EOF
   out=$(_storage_scan_home 2>&1)
   [[ "$out" == *"ℹ️ ~/.mid:"* ]] || fail "dot-dir below the 10 GB warn line should be info: $out"
 }
+
+@test "#265: with nothing prunable, the Docker Desktop disk image keeps its record" {
+  mkdir -p "$BATS_TEST_TMPDIR/dbin"
+  printf '%s\n' '#!/usr/bin/env bash' "printf '%s\n' 'Images|1GB|0B (0%)'" > "$BATS_TEST_TMPDIR/dbin/docker"
+  chmod +x "$BATS_TEST_TMPDIR/dbin/docker"
+  _storage_record_finding 900000 "~/Library/Containers/com.docker.docker"
+
+  PATH="$BATS_TEST_TMPDIR/dbin:$PATH" _storage_scan_docker >/dev/null 2>&1
+
+  _findings | grep -q '|~/Library/Containers/com.docker.docker$'
+}
+
+@test "#265: the ~/.Trash module hint is macOS-only" {
+  _as_macos
+  [ "$(_storage_action_hint '~/.Trash')" = "module:mdoctor clean -m trash" ]
+  _as_linux
+  [[ "$(_storage_action_hint '~/.Trash')" == manual:* ]]
+}

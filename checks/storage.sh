@@ -361,7 +361,11 @@ _storage_action_hint() {
     "~/.ollama"*)
       echo "manual:run 'ollama list', then 'ollama rm <model>' for models you no longer use" ;;
     "~/.Trash")
-      echo "module:mdoctor clean -m trash" ;;
+      if is_macos; then
+        echo "module:mdoctor clean -m trash"
+      else
+        echo "manual:empty ~/.Trash (on Linux 'mdoctor clean -m trash' empties ~/.local/share/Trash)"
+      fi ;;
     "~/Library/Caches"*)
       echo "module:mdoctor clean -m caches" ;;
     "~/Library/Developer/Xcode"*)
@@ -607,7 +611,7 @@ _storage_scan_docker() {
   [ "$rc" -eq 0 ] && [ -n "$_TCAP_OUT" ] || return 0
 
   status_info "Docker disk usage (not added to the total):"
-  local dtype size recl label recl_kb
+  local dtype size recl label recl_kb recorded=0
   while IFS='|' read -r dtype size recl; do
     [ -n "$dtype" ] || continue
     case "$dtype" in
@@ -621,12 +625,15 @@ _storage_scan_docker() {
     recl_kb=$(_storage_size_to_kb "${recl%% *}") || recl_kb=0
     if (( ${recl_kb:-0} > MDOCTOR_REPORT_MIN_KB )); then
       _storage_record_finding "$recl_kb" "$label"
+      recorded=$((recorded + 1))
     fi
   done <<< "$_TCAP_OUT"
+  (( recorded > 0 )) || return 0
 
   # The Docker Desktop disk image holds these same bytes: once the
   # per-type reclaimable sizes are findings, its own record would count
-  # them twice in the actions.
+  # them twice in the actions. With nothing prunable it keeps its record
+  # (shrinking the disk image is then the only remedy).
   local i
   for (( i = 0; i < ${#STORAGE_FINDINGS[@]}; i++ )); do
     # shellcheck disable=SC2088  # matches the literal "~" in the label
