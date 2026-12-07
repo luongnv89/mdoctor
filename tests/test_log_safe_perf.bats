@@ -174,10 +174,11 @@ teardown_file() {
   # 40 niced CPU hogs on 10 cores. A 3x costlier log() reads ~5x and the
   # legacy echo|tee -a pipeline ~70x (its forks land in children time).
   # Timed in a plain bash child: the bats DEBUG trap would bill its own
-  # per-statement overhead onto the measurement.
+  # per-statement overhead onto the measurement. LC_ALL=C: Bash 4+
+  # prints `times` with the locale's decimal point (0m0,451s).
   local result best_cal best_log
   result="$(
-    LOGFILE="$LOGFILE" REPO="$ROOT_DIR" TIMES_FILE="$TMPHOME/times.out" bash <<'BENCH'
+    LC_ALL=C LOGFILE="$LOGFILE" REPO="$ROOT_DIR" TIMES_FILE="$TMPHOME/times.out" bash <<'BENCH'
 source "$REPO/lib/logging.sh"
 # cpu_us VAR: CPU microseconds this shell and its children used so far.
 # `times >file` keeps it in this process — $(times) would time a subshell.
@@ -228,6 +229,9 @@ BENCH
   )" || fail "timed run failed"
   best_cal="${result% *}"
   best_log="${result#* }"
+  case "$best_cal$best_log" in
+    '' | *[!0-9]*) fail "unparsable CPU times: '$result'" ;;
+  esac
   # `times` reports milliseconds; a calibration loop under 5 ms would
   # make the ratio mostly rounding noise.
   [ "$best_cal" -ge 5000 ] || skip "CPU clock too coarse (calibration ${best_cal}us)"
