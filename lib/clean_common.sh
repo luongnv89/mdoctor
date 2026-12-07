@@ -169,7 +169,12 @@ run_single_cleanup_module() {
     # Issue #263: a dry-run sizes the same targets as the force pre-flight
     # (stdout discarded) so its closing summary quotes the same estimate.
     # Called bare, never inside $(...), so the size cache reaches the module.
-    cmd_clean_preflight_summary_module "$selected_module" "$summary_days" >/dev/null
+    # The estimator lives in mdoctor; without it (this lib sourced alone)
+    # the summary simply omits the estimate.
+    MDOCTOR_MODULE_ESTIMATE_KB=""
+    if declare -f cmd_clean_preflight_summary_module >/dev/null 2>&1; then
+      cmd_clean_preflight_summary_module "$selected_module" "$summary_days" >/dev/null
+    fi
   fi
 
   # Issue #113: best-effort state — warn-and-continue under `set -e`.
