@@ -129,7 +129,7 @@ _victim() {
     >"$TMPHOME/mod_force.out" 2>&1
   assert_contains "$TMPHOME/mod_force.out" "Cleanup module: trash — force mode"
   assert_contains "$TMPHOME/mod_force.out" "Cleanup finished: trash (force mode)"
-  assert_contains "$TMPHOME/mod_force.out" "Estimated space freed"
+  assert_contains "$TMPHOME/mod_force.out" "Actual space freed (df before/after)"
   assert_file_not_exists "$victim"
 }
 

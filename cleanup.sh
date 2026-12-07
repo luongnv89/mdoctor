@@ -153,6 +153,11 @@ _finish_cleanup_session() {
 register_exit_hook _finish_cleanup_session
 
 
+# Pre-flight reclaim total in KB (issue #263), set by
+# cleanup_force_preflight_summary; reset here so the environment never
+# supplies it.
+CLEANUP_ESTIMATE_KB=0
+
 cleanup_force_preflight_summary() {
   local days="${DAYS_OLD:-7}"
   local total_kb=0
@@ -298,6 +303,9 @@ cleanup_force_preflight_summary() {
   echo "Whitelist file: ${MDOCTOR_CLEANUP_WHITELIST_FILE:-${HOME}/.config/mdoctor/cleanup_whitelist}"
   echo "  Paths listed there are never deleted — edit it to protect your own."
   echo
+  # Issue #263: the total is also published for the dry-run footer and
+  # the forced footer, so every report quotes this one figure.
+  CLEANUP_ESTIMATE_KB="$total_kb"
   echo "Estimated reclaim size: ~$(human_readable_kb "$total_kb")"
   echo "${YELLOW:-}Note:${RESET:-} estimate is approximate and excludes dynamic command-based reclaim sizes."
   echo
@@ -374,6 +382,13 @@ main() {
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
     confirm_destructive_execution "full cleanup" || exit 1
+  else
+    # Issue #263: a dry-run deletes nothing, so a df delta is always 0.
+    # Size the same targets the force pre-flight sizes and keep only the
+    # total (CLEANUP_ESTIMATE_KB). Called bare with stdout discarded —
+    # never inside $(...) — so the keyed size cache it fills reaches the
+    # module scans below.
+    cleanup_force_preflight_summary >/dev/null
   fi
 
   header "Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name))"
@@ -457,13 +472,15 @@ main() {
   fi
   log "$(disk_usage)"
 
+  local estimate_hr
+  estimate_hr="$(human_readable_kb "${CLEANUP_ESTIMATE_KB:-0}")"
   if [ "$_dry_rc" -ne 1 ]; then
-    log "Estimated space that COULD be freed: ${freed_hr} (dry-run mode – no actual changes made)."
+    log "Estimated space that COULD be freed: ~${estimate_hr} (pre-flight estimate; dry-run mode – no actual changes made)."
   else
-    log "Estimated space freed: ${freed_hr}."
+    log "Actual space freed (df before/after): ${freed_hr} (pre-flight estimate: ~${estimate_hr})."
   fi
 
-  debug_log "cleanup.sh end dry_run=${DRY_RUN} estimated_freed=${freed_hr} rc=${_cleanup_rc}"
+  debug_log "cleanup.sh end dry_run=${DRY_RUN} freed=${freed_hr} estimate=${estimate_hr} rc=${_cleanup_rc}"
   return "$_cleanup_rc"
 }
 

@@ -147,10 +147,16 @@ error() {
   echo "${RED}Error:${RESET} $*" >&2
 }
 
+# cmd_clean_preflight_summary_module MODULE DAYS — print the force-mode
+# pre-flight and publish its total in MDOCTOR_MODULE_ESTIMATE_KB (issue
+# #263): empty for a module with no estimator arm. Never call it inside
+# $(...): the size cache and the total must reach the caller's shell.
 cmd_clean_preflight_summary_module() {
   local module="${1-}"
   local days="${2:-7}"
   local total_kb=0
+  local _has_estimate=true
+  MDOCTOR_MODULE_ESTIMATE_KB=""
 
   echo
   echo "${BOLD}${YELLOW}== Pre-flight Safety Summary (force mode) ==${RESET}"
@@ -306,7 +312,13 @@ cmd_clean_preflight_summary_module() {
       dev_caches_preview_docker
       total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
       ;;
+    *)
+      _has_estimate=false
+      ;;
   esac
+  if is_truthy "$_has_estimate"; then
+    MDOCTOR_MODULE_ESTIMATE_KB="$total_kb"
+  fi
 
   # Whitelist visibility (issue #106): the screen that enumerates paths
   # about to be deleted names the one mechanism that protects a path.

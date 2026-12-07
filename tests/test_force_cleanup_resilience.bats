@@ -136,7 +136,7 @@ teardown_file() {
   # node_modules scan and the engine's closing footer prove completion.
   assert_contains "$out_file" "Scanning for stale node_modules"
   assert_contains "$out_file" "Cleanup finished"
-  assert_contains "$out_file" "Estimated space freed"
+  assert_contains "$out_file" "Actual space freed (df before/after)"
 }
 
 @test "mdoctor clean --force -m dev_caches completes with a permission-blocked entry (issue #10)" {

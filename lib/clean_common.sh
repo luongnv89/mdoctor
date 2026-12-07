@@ -165,6 +165,11 @@ run_single_cleanup_module() {
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
     confirm_destructive_execution "cleanup module ${selected_module}" || return 1
+  elif ! is_truthy "$_report_only"; then
+    # Issue #263: a dry-run sizes the same targets as the force pre-flight
+    # (stdout discarded) so its closing summary quotes the same estimate.
+    # Called bare, never inside $(...), so the size cache reaches the module.
+    cmd_clean_preflight_summary_module "$selected_module" "$summary_days" >/dev/null
   fi
 
   # Issue #113: best-effort state — warn-and-continue under `set -e`.
@@ -240,11 +245,20 @@ run_single_cleanup_module() {
         case "$_used_after_kb" in ''|*[!0-9]*) _used_after_kb="$_used_before_kb" ;; esac
         _freed_kb=$(( _used_before_kb - _used_after_kb ))
         if [ "$_freed_kb" -lt 0 ]; then _freed_kb=0; fi
-        echo "Estimated space freed: ~$(human_readable_kb "$_freed_kb")."
-      elif [ "${OP_ACTION_COUNT:-0}" -gt 0 ]; then
-        echo "Nothing was deleted — ${OP_ACTION_COUNT} change(s) would be applied. Re-run with --force."
+        if [ -n "${MDOCTOR_MODULE_ESTIMATE_KB:-}" ]; then
+          echo "Actual space freed (df before/after): $(human_readable_kb "$_freed_kb") (pre-flight estimate: ~$(human_readable_kb "$MDOCTOR_MODULE_ESTIMATE_KB"))."
+        else
+          echo "Actual space freed (df before/after): $(human_readable_kb "$_freed_kb")."
+        fi
       else
-        echo "Nothing was deleted. Re-run with --force to apply."
+        if [ -n "${MDOCTOR_MODULE_ESTIMATE_KB:-}" ]; then
+          echo "Estimated space that COULD be freed: ~$(human_readable_kb "$MDOCTOR_MODULE_ESTIMATE_KB") (pre-flight estimate)."
+        fi
+        if [ "${OP_ACTION_COUNT:-0}" -gt 0 ]; then
+          echo "Nothing was deleted — ${OP_ACTION_COUNT} change(s) would be applied. Re-run with --force."
+        else
+          echo "Nothing was deleted. Re-run with --force to apply."
+        fi
       fi
     fi
   else
