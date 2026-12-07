@@ -78,6 +78,16 @@ _poison() {
   chmod 555 "$dir/locked/sub"
 }
 
+# _trash_symlink — a dangling symlink in this platform's Trash
+# (SYMLINK_BLOCKED).
+_trash_symlink() {
+  local trash
+  trash="$(HOME="$TMPHOME" bash -c 'source lib/platform.sh; platform_trash_dir')"
+  mkdir -p "$trash"
+  # Dangling, so it resolves to itself and stays a symlink.
+  ln -s "$trash/missing-target" "$trash/link"
+}
+
 # _safety_shell SCRIPT — run SCRIPT in force mode with the safety libs.
 _safety_shell() {
   HOME="$TMPHOME" LOGFILE="$TMPHOME/run.log" bash -c '
@@ -147,6 +157,10 @@ _safety_shell() {
   cache="$(_cache_dir)"
   _poison "$cache/claude-cli-nodejs" 5
   mkdir -p "$cache/other"; echo x >"$cache/other/a"
+  # A second, earlier failure with another code: trash (the first module)
+  # holds a symlink -> SYMLINK_BLOCKED (23); later modules fail with other
+  # codes (caches 24; on a macOS host crash_reports may add 22).
+  _trash_symlink
   PATH="$STUBBIN:$PATH" MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" \
     ./cleanup.sh --force >"$out" 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "a failed target must make the run exit nonzero"
@@ -158,9 +172,10 @@ _safety_shell() {
   assert_contains "$out" "Failed targets ("
   grep -q "  - $cache — PERMISSION_DENIED: .*file(s) not removed: permission denied (claude-cli-nodejs)" "$out" \
     || fail "summary does not list the failed target: $(cat "$out")"
-  assert_contains "$out" "Cleanup finished with errors from one or more modules (caches"
-  # The first failure (caches, PERMISSION_DENIED) sets the exit code.
-  [ "$rc" -eq 24 ] || fail "expected exit 24 from the first failure, got $rc"
+  assert_contains "$out" "Cleanup finished with errors from one or more modules (trash, caches"
+  assert_contains "$out" "first failure code 23: SYMLINK_BLOCKED"
+  # The first failure (trash, 23) sets the exit code — not a later one.
+  [ "$rc" -eq 23 ] || fail "expected exit 23 from the first failure, got $rc"
 }
 
 @test "clean -m caches --force prints the failure summary (#261)" {
@@ -207,6 +222,8 @@ _safety_shell() {
   local cache out="$TMPHOME/clean-i.out" rc=0 idx_trash idx_caches
   cache="$(_cache_dir)"
   _poison "$cache" 2
+  # trash runs second and fails with another code (SYMLINK_BLOCKED = 23).
+  _trash_symlink
   # Module numbers differ per platform: read them off the picker.
   printf '\n' | HOME="$TMPHOME" ./mdoctor clean -i >"$TMPHOME/menu.out" 2>&1 || true
   idx_trash="$(sed -n 's/^ *\[\([0-9]*\)\] trash .*/\1/p' "$TMPHOME/menu.out")"
@@ -214,11 +231,13 @@ _safety_shell() {
   [ -n "$idx_trash" ] && [ -n "$idx_caches" ] || fail "picker indices not found: $(cat "$TMPHOME/menu.out")"
   printf '%s,%s\n' "$idx_caches" "$idx_trash" | MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" \
     ./mdoctor clean -i --force >"$out" 2>&1 || rc=$?
+  # caches failed first (24); trash's later 23 must not overwrite it.
   [ "$rc" -eq 24 ] || fail "expected exit 24, got $rc: $(cat "$out")"
   # The module after the failing one still ran, and one summary printed.
   assert_contains "$out" "Running cleanup module: trash"
   local n
   n="$(grep -c 'Failed targets (' "$out")"
   [ "$n" -eq 1 ] || fail "expected one summary, got $n: $(cat "$out")"
+  assert_contains "$out" "Failed targets (2):"
   assert_contains "$out" "Interactive cleanup finished with errors"
 }
