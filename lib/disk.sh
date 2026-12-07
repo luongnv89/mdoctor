@@ -54,6 +54,19 @@ kb_to_human() {
   format_size_kb "${1:-0}"
 }
 
+# docker_size_to_kb SIZE — a docker size string in decimal SI units
+# ("57.3GB", "12kB", "0B") to whole KB. Prints nothing and returns 1 for
+# an unknown unit. Shared by the storage check and the dev_caches Docker
+# tier estimate (issue #260).
+docker_size_to_kb() {
+  printf '%s\n' "$1" | awk '{
+    n = $1 + 0; u = $1; sub(/^[0-9.]+/, "", u); u = toupper(u)
+    if (u == "B") m = 1; else if (u == "KB") m = 1e3; else if (u == "MB") m = 1e6
+    else if (u == "GB") m = 1e9; else if (u == "TB") m = 1e12; else exit 1
+    printf "%d\n", n * m / 1024
+  }'
+}
+
 disk_used_pct_root() {
   local out rc=0 value
   _disk_root_init

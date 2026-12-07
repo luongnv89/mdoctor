@@ -350,6 +350,14 @@ Cleanup scope path override (dev_caches stale `node_modules` scan):
 MDOCTOR_CLEANUP_SCOPE_FILE="$HOME/.config/mdoctor/cleanup_scope.conf" mdoctor clean -m dev_caches
 ```
 
+Docker and simulator tiers (`dev_caches` / `xcode`):
+
+```bash
+MDOCTOR_DOCKER_SAFE_PRUNE=false mdoctor clean -m dev_caches --force    # skip docker builder/image prune (on by default, never volumes)
+MDOCTOR_ALLOW_DOCKER_PRUNE=true mdoctor clean -m dev_caches --force    # also docker system prune -af --volumes (deletes named volumes)
+MDOCTOR_ALLOW_SIMULATOR_PRUNE=true mdoctor clean -m xcode --force      # remove simulators on older runtimes (listed only by default)
+```
+
 Update remote/branch override (advanced use):
 
 ```bash

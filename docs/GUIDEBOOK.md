@@ -30,7 +30,7 @@ mdoctor clean --force        # Actually free disk space
 | Delete old crash/diagnostic reports | `mdoctor clean -m crash_reports --force` | Both |
 | Clear browser caches | `mdoctor clean -m browser --force` | Both |
 | Purge old log files | `mdoctor clean -m logs --force` | Both |
-| Clean dev dependency/tool caches (npm, pip, Yarn, Gradle, Homebrew, Docker) | `mdoctor clean -m dev_caches --force` | Both |
+| Clean dev dependency/tool caches (npm, pip, uv, Yarn, Gradle, Homebrew, Docker) | `mdoctor clean -m dev_caches --force` | Both |
 | Remove git worktrees that are safe to delete (branches kept) | `mdoctor clean -m worktrees --force` | Both |
 | Clean the APT package cache | `mdoctor clean -m apt --force` | Linux only |
 | Clean the pacman package cache | `mdoctor clean -m pacman --force` | Linux only |
@@ -132,8 +132,8 @@ A full `mdoctor clean` does not run every registered module — it runs a fixed 
 | `pacman` | pacman package cache (`/var/cache/pacman/pkg`), AUR helper caches, plus orphan removal | Linux only |
 | `ios_backups` | Old iOS device backups | macOS only |
 | `browser` | Browser cache files | Both |
-| `dev_caches` | Package-manager caches (npm, Yarn, pnpm, pip, Conda, Maven, Gradle, Go, Cargo), stale `node_modules`, `brew cleanup`/`autoremove`, Docker prune (opt-in only); plus CocoaPods and Xcode DerivedData on macOS | Both |
-| `xcode` | Xcode DerivedData, archives, old simulators | macOS only |
+| `dev_caches` | Package-manager caches (npm, Yarn, pnpm, pip, Conda, Maven, Gradle, Go, Cargo), stale `node_modules`, uv, pre-commit and Puppeteer caches, `brew cleanup`/`autoremove`, Docker build cache and unused images (`docker builder`/`image prune`; `MDOCTOR_DOCKER_SAFE_PRUNE=false` skips), Docker volume prune (opt-in only, `MDOCTOR_ALLOW_DOCKER_PRUNE=true`); plus CocoaPods and Xcode DerivedData on macOS | Both |
+| `xcode` | Xcode DerivedData, archives, unavailable simulators; lists simulators on older runtimes with their size and removes them only with `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true` | macOS only |
 | `worktrees` | Linked git worktrees that are safe to delete (clean, unlocked, inactive `DAYS_OLD` days, default 7; only regenerable ignored files), found via the repos under the cleanup scope roots. Uses `git worktree remove` without `--force`; branches are kept | Both |
 
 ```bash
