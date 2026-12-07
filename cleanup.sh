@@ -307,6 +307,22 @@ cleanup_force_preflight_summary() {
 # MAIN
 ########################################
 
+# _cleanup_run_module NAME FUNC — run one module; its failure never stops
+# the run. The first nonzero rc is kept in main()'s _cleanup_rc and every
+# failing NAME is appended to _cleanup_failed_modules (issue #261). Both
+# are main() locals, visible here through Bash's dynamic scoping.
+_cleanup_run_module() {
+  local name="$1" func="$2" rc=0
+  "$func" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if [ "$_cleanup_rc" -eq 0 ]; then
+      _cleanup_rc="$rc"
+    fi
+    _cleanup_failed_modules="${_cleanup_failed_modules}${_cleanup_failed_modules:+, }${name}"
+  fi
+  return 0
+}
+
 main() {
   # lib/common.sh step() renders with BOLD/RESET and appends to the
   # markdown report — both need initializing here (issue #89).
@@ -364,46 +380,51 @@ main() {
 
   # Per-module accumulator (Task 9.3): a failing module must not abort its
   # siblings under `set -e`, but partial failures propagate in the exit code.
+  # Issue #261: the FIRST failure sets the exit code (a later module can no
+  # longer overwrite it), every failing module is named in the footer, and
+  # the safety ledger lists each failed target with its reason.
   local _cleanup_rc=0
+  local _cleanup_failed_modules=""
+  safety_ledger_reset
   debug_log "cleanup.sh start dry_run=${DRY_RUN} days_old=${DAYS_OLD:-}"
   log "$(disk_usage)"
 
   # Core generic cleanups – safe-ish for any macOS user
   step "Emptying Trash"
-  clean_trash || _cleanup_rc=$?
+  _cleanup_run_module trash clean_trash
 
   step "Cleaning user caches"
-  clean_user_caches || _cleanup_rc=$?
+  _cleanup_run_module caches clean_user_caches
 
   step "Cleaning old logs"
-  clean_logs || _cleanup_rc=$?
+  _cleanup_run_module logs clean_logs
 
   # Report-only modules never occupy a destructive step (issue #112):
   # `downloads` runs via `mdoctor clean -m downloads` instead.
 
   # New cleanup modules
   step "Cleaning crash reports"
-  clean_crash_reports || _cleanup_rc=$?
+  _cleanup_run_module crash_reports clean_crash_reports
 
   if is_macos; then
     step "Checking iOS backups"
-    clean_ios_backups || _cleanup_rc=$?
+    _cleanup_run_module ios_backups clean_ios_backups
 
     step "Xcode cleanup"
-    clean_xcode || _cleanup_rc=$?
+    _cleanup_run_module xcode clean_xcode
   fi
 
   step "Developer caches cleanup"
-  clean_dev_caches || _cleanup_rc=$?
+  _cleanup_run_module dev_caches clean_dev_caches
 
   if is_debian; then
     step "APT cache cleanup"
-    clean_apt_cache || _cleanup_rc=$?
+    _cleanup_run_module apt clean_apt_cache
   fi
 
   if is_arch; then
     step "Pacman cache cleanup"
-    clean_pacman_cache || _cleanup_rc=$?
+    _cleanup_run_module pacman clean_pacman_cache
   fi
 
   # Stop spinner from last step
@@ -428,8 +449,9 @@ main() {
 
   freed_hr="$(human_readable_kb "$freed_kb")"
 
+  safety_print_run_summary
   if [ "$_cleanup_rc" -ne 0 ]; then
-    log "Cleanup finished with errors from one or more modules (code ${_cleanup_rc}: $(safety_error_name "$_cleanup_rc"))."
+    log "Cleanup finished with errors from one or more modules (${_cleanup_failed_modules}; first failure code ${_cleanup_rc}: $(safety_error_name "$_cleanup_rc"))."
   else
     log "Cleanup finished (${_run_mode} mode)."
   fi

@@ -189,6 +189,14 @@ run_single_cleanup_module() {
   # shellcheck source=/dev/null
   source "$clean_file"
 
+  # Run failure ledger (issue #261): a standalone `clean -m` owns it; under
+  # `clean -i` the interactive driver owns it and prints one summary.
+  local _owns_ledger=false
+  if [ -z "${_MDOCTOR_CLEAN_LEDGER_HELD-}" ]; then
+    _owns_ledger=true
+    safety_ledger_reset
+  fi
+
   op_session_start "clean:module:${selected_module}"
 
   # Start spinner for single cleanup module
@@ -210,6 +218,10 @@ run_single_cleanup_module() {
   fi
 
   progress_stop
+
+  if is_truthy "$_owns_ledger"; then
+    safety_print_run_summary
+  fi
 
   # Closing summary (issue #106): every cleanup run terminates with a
   # deleted/would-free line naming the mode — the same guarantee the
@@ -360,11 +372,25 @@ run_interactive_cleanup() {
     echo "${BOLD}Selected: ${selected_line} — dry-run mode (nothing will be deleted)${RESET}"
   fi
 
+  # One failure ledger across every picked module (issue #261): a failing
+  # module never stops the next, and the first failure sets the exit code.
+  # shellcheck source=/dev/null
+  source "${MDOCTOR_DIR}/lib/safety.sh"
+  safety_ledger_reset
+  _MDOCTOR_CLEAN_LEDGER_HELD=true
+  local module_rc
   for selected_module in $selected_line; do
     echo
     echo "${BOLD}== Running cleanup module: ${selected_module} ==${RESET}"
-    run_single_cleanup_module "$module_list" "$selected_module" "$force" || all_rc=$?
+    module_rc=0
+    run_single_cleanup_module "$module_list" "$selected_module" "$force" || module_rc=$?
+    if [ "$module_rc" -ne 0 ] && [ "$all_rc" -eq 0 ]; then
+      all_rc="$module_rc"
+    fi
   done
+  _MDOCTOR_CLEAN_LEDGER_HELD=""
+  echo
+  safety_print_run_summary
 
   # Terminator (issue #106): the interactive run ends with a clear
   # completion line, never silence after the last module.

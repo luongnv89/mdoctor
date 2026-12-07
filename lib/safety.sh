@@ -111,19 +111,226 @@ safety_error_hint() {
   esac
 }
 
+# safety_error_reason CODE — short lowercase reason for one-line summaries.
+safety_error_reason() {
+  case "${1:-0}" in
+    "$MDOCTOR_SAFE_ERR_INVALID_TARGET") echo "invalid target" ;;
+    "$MDOCTOR_SAFE_ERR_PROTECTED_TARGET") echo "protected target" ;;
+    "$MDOCTOR_SAFE_ERR_SYMLINK_BLOCKED") echo "symlink blocked" ;;
+    "$MDOCTOR_SAFE_ERR_PERMISSION_DENIED") echo "permission denied" ;;
+    "$MDOCTOR_SAFE_ERR_SIP_OR_READONLY") echo "read-only or not permitted" ;;
+    "$MDOCTOR_SAFE_ERR_RUNTIME_FAILURE") echo "runtime failure" ;;
+    *) echo "unknown failure" ;;
+  esac
+}
+
+# -----------------------------------------------------------------------------
+# Run failure ledger (issues #261, #262)
+# -----------------------------------------------------------------------------
+# One newline-joined record per failed or skipped target:
+#   KIND<TAB>NAME<TAB>TARGET<TAB>DETAIL   (KIND is FAIL or SKIP)
+# Engines call safety_ledger_reset once per run and safety_print_run_summary
+# at the end. The ${X-} defaults keep the ledger when this file is sourced
+# again mid-run (run_single_cleanup_module re-sources it per module).
+# Plain strings, no arrays: Bash 3.2 errors on an empty array under set -u.
+_MDOCTOR_SAFETY_LEDGER="${_MDOCTOR_SAFETY_LEDGER-}"
+# Error codes whose hint already printed this run (" 24 23 ").
+_MDOCTOR_SAFETY_HINTED="${_MDOCTOR_SAFETY_HINTED-}"
+# Aggregation state for safe_remove_children / safe_find_delete: while
+# _MDOCTOR_SAFETY_AGG_TARGET is set, per-entry errors are counted instead of
+# printed, then flushed as one line per error code.
+_MDOCTOR_SAFETY_AGG_TARGET="${_MDOCTOR_SAFETY_AGG_TARGET-}"
+_MDOCTOR_SAFETY_AGG_CODES="${_MDOCTOR_SAFETY_AGG_CODES-}"
+
+safety_ledger_reset() {
+  _MDOCTOR_SAFETY_LEDGER=""
+  _MDOCTOR_SAFETY_HINTED=""
+  return 0
+}
+
+_safety_ledger_add() {
+  local kind="$1" name="$2" target="$3" detail="$4"
+  # Tabs and newlines would break the record format.
+  target="${target//[$'\t\n']/ }"
+  detail="${detail//[$'\t\n']/ }"
+  _MDOCTOR_SAFETY_LEDGER="${_MDOCTOR_SAFETY_LEDGER}${kind}"$'\t'"${name}"$'\t'"${target}"$'\t'"${detail}"$'\n'
+  return 0
+}
+
+# safety_record_failure CODE TARGET DETAIL — force mode only: a dry run
+# deletes nothing, so its policy blocks are previews, not failures.
+safety_record_failure() {
+  local _dry_rc=0
+  is_dry_run || _dry_rc=$?
+  if [ "$_dry_rc" -ne 1 ]; then
+    return 0
+  fi
+  _safety_ledger_add FAIL "$(safety_error_name "${1:-0}")" "${2-}" "${3-}"
+}
+
+# safety_record_skip TARGET REASON — a target left alone on purpose.
+safety_record_skip() {
+  _safety_ledger_add SKIP SKIP "${1-}" "${2-}"
+}
+
+# safety_ledger_failure_count — print the number of failed targets.
+safety_ledger_failure_count() {
+  local n=0 kind _rest
+  while IFS=$'\t' read -r kind _rest; do
+    if [ "$kind" = "FAIL" ]; then
+      n=$((n + 1))
+    fi
+  done <<< "$_MDOCTOR_SAFETY_LEDGER"
+  printf '%s\n' "$n"
+}
+
+# safety_print_run_summary — the end-of-run list of failed and skipped
+# targets. Prints nothing when the ledger is empty. Always returns 0.
+safety_print_run_summary() {
+  [ -n "$_MDOCTOR_SAFETY_LEDGER" ] || return 0
+  local kind name target detail fails="" skips="" nf=0 ns=0
+  while IFS=$'\t' read -r kind name target detail; do
+    case "$kind" in
+      FAIL)
+        nf=$((nf + 1))
+        fails="${fails}  - ${target} — ${name}: ${detail}"$'\n'
+        ;;
+      SKIP)
+        ns=$((ns + 1))
+        skips="${skips}  - ${target} — ${detail}"$'\n'
+        ;;
+    esac
+  done <<< "$_MDOCTOR_SAFETY_LEDGER"
+  local line
+  if [ "$nf" -gt 0 ]; then
+    _safety_log "Failed targets (${nf}):"
+    while IFS= read -r line; do
+      if [ -n "$line" ]; then _safety_log "$line"; fi
+    done <<< "$fails"
+  fi
+  if [ "$ns" -gt 0 ]; then
+    _safety_log "Skipped targets (${ns}):"
+    while IFS= read -r line; do
+      if [ -n "$line" ]; then _safety_log "$line"; fi
+    done <<< "$skips"
+  fi
+  return 0
+}
+
+# _safety_trail LINE — full detail kept off the console: the log file
+# always, and stderr too under --debug (debug_log writes both).
+_safety_trail() {
+  if declare -f debug_enabled >/dev/null 2>&1 && debug_enabled; then
+    debug_log "$*"
+    return 0
+  fi
+  if declare -f _logfile_write >/dev/null 2>&1; then
+    local _ts=""
+    if declare -f _mdoctor_ts >/dev/null 2>&1; then
+      _mdoctor_ts _ts
+    fi
+    _logfile_write "[${_ts}] $*"
+  fi
+  return 0
+}
+
+# _safety_hint_once CODE PATH — print a code's hint once per run.
+_safety_hint_once() {
+  local code="$1"
+  case "$_MDOCTOR_SAFETY_HINTED" in
+    *" ${code} "*) return 0 ;;
+  esac
+  _MDOCTOR_SAFETY_HINTED="${_MDOCTOR_SAFETY_HINTED} ${code} "
+  _safety_log "[SAFE][HINT:$(safety_error_name "$code")] $(safety_error_hint "$code" "$2")"
+}
+
+# _safety_agg_begin TARGET — start counting per-entry errors for TARGET.
+# Returns 1 when an outer call already aggregates (that caller flushes).
+_safety_agg_begin() {
+  [ -z "$_MDOCTOR_SAFETY_AGG_TARGET" ] || return 1
+  _MDOCTOR_SAFETY_AGG_TARGET="${1-}"
+  _MDOCTOR_SAFETY_AGG_CODES=""
+  return 0
+}
+
+# _safety_agg_add CODE FILES ENTRY — count one failed ENTRY of FILES files.
+_safety_agg_add() {
+  local code="$1" files="${2:-1}" entry="${3-}"
+  case "$code" in
+    2[1-6]) ;;
+    *) code="$MDOCTOR_SAFE_ERR_RUNTIME_FAILURE" ;;
+  esac
+  case " $_MDOCTOR_SAFETY_AGG_CODES " in
+    *" ${code} "*) ;;
+    *)
+      _MDOCTOR_SAFETY_AGG_CODES="${_MDOCTOR_SAFETY_AGG_CODES} ${code}"
+      printf -v "_MDOCTOR_SAFETY_AGG_F_${code}" '%s' 0
+      printf -v "_MDOCTOR_SAFETY_AGG_E_${code}" '%s' 0
+      printf -v "_MDOCTOR_SAFETY_AGG_P_${code}" '%s' "${entry##*/}"
+      ;;
+  esac
+  local fv="_MDOCTOR_SAFETY_AGG_F_${code}" ev="_MDOCTOR_SAFETY_AGG_E_${code}"
+  printf -v "$fv" '%s' $(( ${!fv} + files ))
+  printf -v "$ev" '%s' $(( ${!ev} + 1 ))
+  return 0
+}
+
+# _safety_agg_flush — one console line per error code for the target,
+# the hint once, one ledger record each; then stop aggregating.
+_safety_agg_flush() {
+  local target="$_MDOCTOR_SAFETY_AGG_TARGET" code fv ev pv files entries msg
+  for code in $_MDOCTOR_SAFETY_AGG_CODES; do
+    fv="_MDOCTOR_SAFETY_AGG_F_${code}"
+    ev="_MDOCTOR_SAFETY_AGG_E_${code}"
+    pv="_MDOCTOR_SAFETY_AGG_P_${code}"
+    files="${!fv}"
+    entries="${!ev}"
+    msg="$(safety_error_reason "$code")"
+    if [ "$entries" -gt 1 ]; then
+      msg="${msg} (${entries} entries, first: ${!pv})"
+    else
+      msg="${msg} (${!pv})"
+    fi
+    _safety_log "[SAFE][ERROR:$(safety_error_name "$code")][code=${code}] ${files} file(s) not removed in ${target}: ${msg}"
+    _safety_hint_once "$code" "$target"
+    safety_record_failure "$code" "$target" "${files} file(s) not removed: ${msg}"
+  done
+  _MDOCTOR_SAFETY_AGG_TARGET=""
+  _MDOCTOR_SAFETY_AGG_CODES=""
+  return 0
+}
+
+# _safety_error CODE PATH DETAIL [FILES] [RAW] — report one safety failure.
+# DETAIL is the one-line console text; FILES the number of files it covers
+# (default 1); RAW the tool output (one line per file for rm), which goes to
+# the log file, --debug and the operations log only, never the console
+# (issue #262). Inside safe_remove_children / safe_find_delete the console
+# line is deferred to one aggregated line per target.
 _safety_error() {
   local code="${1:-$MDOCTOR_SAFE_ERR_RUNTIME_FAILURE}"
   local path="${2:-unknown}"
   local detail="${3:-safety operation failed}"
+  local files="${4:-1}"
+  local raw="${5-}"
 
   local name
   name="$(safety_error_name "$code")"
 
-  _safety_log "[SAFE][ERROR:${name}][code=${code}] ${detail}"
-  _safety_log "[SAFE][HINT:${name}] $(safety_error_hint "$code" "$path")"
+  if [ -n "$_MDOCTOR_SAFETY_AGG_TARGET" ]; then
+    _safety_trail "[SAFE][ERROR:${name}][code=${code}] ${detail}"
+    _safety_agg_add "$code" "$files" "$path"
+  else
+    _safety_log "[SAFE][ERROR:${name}][code=${code}] ${detail}"
+    _safety_hint_once "$code" "$path"
+    # The summary line names the target already; drop it from the detail.
+    safety_record_failure "$code" "$path" "${detail/ in "$path":/:}"
+  fi
+  if [ -n "$raw" ]; then
+    _safety_trail "[SAFE][DETAIL:${name}] ${path}"$'\n'"${raw}"
+  fi
 
   if declare -f op_error >/dev/null 2>&1; then
-    op_error "$name" "$path" "$detail"
+    op_error "$name" "$path" "${detail}${raw:+ | ${raw}}"
   fi
 }
 
@@ -572,7 +779,14 @@ safe_remove() {
         ;;
     esac
 
-    _safety_error "$mapped" "$path" "failed to remove target: $path${rm_out:+ | ${rm_out}}"
+    # rm prints one line per file it could not remove; count them so the
+    # console gets one line, not one per file (issue #262).
+    local files=0 _line
+    while IFS= read -r _line; do
+      if [ -n "$_line" ]; then files=$((files + 1)); fi
+    done <<< "$rm_out"
+    [ "$files" -gt 0 ] || files=1
+    _safety_error "$mapped" "$path" "${files} file(s) not removed in ${path}: $(safety_error_reason "$mapped")" "$files" "$rm_out"
     return "$mapped"
   fi
 
@@ -674,14 +888,27 @@ safe_remove_children() {
 
   local rc=0
   local item
+  local _agg_owner=false
+  if _safety_agg_begin "$dir"; then
+    _agg_owner=true
+  fi
   for item in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$item" ] || [ -L "$item" ] || continue
+    # Optional caller hook (issue #261): a caller sets the dynamically
+    # scoped _MDOCTOR_SAFETY_SKIP_FN to a function that returns 0 to keep
+    # an entry (it logs and records the skip itself).
+    if [ -n "${_MDOCTOR_SAFETY_SKIP_FN-}" ] && "$_MDOCTOR_SAFETY_SKIP_FN" "$item"; then
+      continue
+    fi
     if is_truthy "$allow_symlink"; then
       safe_remove "$item" --allow-symlink || rc=$?
     else
       safe_remove "$item" || rc=$?
     fi
   done
+  if is_truthy "$_agg_owner"; then
+    _safety_agg_flush
+  fi
 
   return "$rc"
 }
@@ -737,6 +964,10 @@ safe_find_delete() {
   local _allow_symlink_rc=0
   is_truthy "$allow_symlink" || _allow_symlink_rc=$?
 
+  local _agg_owner=false
+  if _safety_agg_begin "$base_dir"; then
+    _agg_owner=true
+  fi
   while IFS= read -r -d '' match; do
     count=$((count + 1))
     if [ "$_allow_symlink_rc" -eq 0 ]; then
@@ -745,6 +976,9 @@ safe_find_delete() {
       safe_remove "$match" || rc=$?
     fi
   done <"$matches_file"
+  if is_truthy "$_agg_owner"; then
+    _safety_agg_flush
+  fi
 
   rm -f "$matches_file" "$err_file"
 

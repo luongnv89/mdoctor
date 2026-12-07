@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- `clean` no longer reads as aborted by one undeletable file: every module still runs, the run ends with a "Failed targets" summary (each target with its reason) and a "Skipped targets" list, and the exit code is the first failure's code instead of the last one's; the footer names every failing module. `clean -m` and `clean -i` print the same summary. The `caches` module skips (and lists) the cache of an app that is running, matched best-effort by exact process name (the entry name, the last segment of a bundle id, or the first word of a hyphenated name), e.g. `claude-cli-nodejs` while `claude` runs (#261)
+
+### Changed
+- Cleanup deletion errors are aggregated: instead of one `rm: … Permission denied` line per file, each target prints one line such as `812 file(s) not removed in <path>: permission denied (3 entries, first: <entry>)`, and each hint prints once per run. The per-file list stays in the log file, the operations log and `--debug` output. Homebrew's cache is left to `brew cleanup` when `brew` is installed, so its symlinks no longer report `SYMLINK_BLOCKED` on every run (#262)
+
 ### Added
 - Cleanup coverage (#260): `dev_caches` gains a safe Docker tier — `docker builder prune -af` + `docker image prune -af` (build cache and unused images, never volumes), on for a forced clean by default, `MDOCTOR_DOCKER_SAFE_PRUNE=false` to skip — kept separate from the opt-in `docker system prune -af --volumes` (`MDOCTOR_ALLOW_DOCKER_PRUNE=true`); both are skipped when a time-capped `docker info` finds the daemon down. `dev_caches` also clears `~/.cache/uv`, `~/.cache/pre-commit` and `~/.cache/puppeteer`. `xcode` lists simulators on runtimes older than the newest one per platform that has devices with their size and removes them (`xcrun simctl delete <UDID>`) only with `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true`. The dry-run log and both force pre-flight summaries show each new target with its estimated size (Docker reclaim from a time-capped `docker system df`)
 - `mdoctor check -m storage` now reports `~/.cache` with its largest subfolders, `~/.ollama` and every other home dot-directory above the report floor (directories other scans already measure are skipped), Docker usage per type (images, containers, volumes, build cache) with its reclaimable size from one time-capped `docker system df`, and the subfolder behind `~/Library/Developer` one level down (e.g. `CoreSimulator/Devices`) (#259)
