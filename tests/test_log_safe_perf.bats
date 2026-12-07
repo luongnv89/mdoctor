@@ -11,8 +11,9 @@
 #   on op_record's per-action path.
 # - safe_find_delete dry-run semantics unchanged: every candidate logged
 #   and op_recorded, nothing deleted.
-# - 200 log() calls stay far below the legacy 177 ms baseline (loose
-#   100 ms ceiling — the point is the 25x mechanism, not a flaky micro).
+# - log() CPU cost stays within 3x of a bare printf+append calibration
+#   loop (issue #272: CPU time, not wall clock, so a loaded runner does
+#   not fail it; the legacy echo|tee -a pipeline was ~70x).
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -163,26 +164,73 @@ teardown_file() {
   assert_contains "$OPLOGFILE" "DRY_RUN_REMOVE"
 }
 
-@test "200 log() calls stay far below the 177ms legacy baseline" {
-  # Timed in a plain bash -c child: the bats DEBUG trap would bill its
-  # own per-statement overhead onto the measurement.
-  local elapsed_ms
-  elapsed_ms="$(
-    LOGFILE="$LOGFILE" REPO="$ROOT_DIR" bash -c '
-      source "$REPO/lib/logging.sh"
-      s="$(perl -MTime::HiRes=time -e "printf \"%.3f\", time()" 2>/dev/null || echo "")"
-      i=0
-      while [ "$i" -lt 200 ]; do
-        log "bench $i" >/dev/null
-        i=$((i + 1))
-      done
-      e="$(perl -MTime::HiRes=time -e "printf \"%.3f\", time()" 2>/dev/null || echo "")"
-      [ -n "$s" ] && [ -n "$e" ] || exit 42
-      awk -v s="$s" -v e="$e" "BEGIN {printf \"%d\", (e - s) * 1000}"
-    '
-  )" || { [ "$?" -eq 42 ] && skip "no high-res timer available"; fail "timed run failed"; }
-  # Legacy echo|tee -a cost 177ms+ on the reporter host (~470ms on the
-  # slow CI box here). 100ms is a 5x margin over the measured ~5-20ms
-  # new path and still fails for the old pipeline.
-  [ "$elapsed_ms" -lt 100 ] || fail "log() x200 took ${elapsed_ms}ms"
+@test "log() CPU cost stays within 3x of a bare printf+append loop" {
+  # Measures CPU time (the `times` builtin: self + children, user + sys),
+  # not wall-clock time: a loaded host or slow CI runner stretches the wall
+  # clock but barely moves the CPU a fork-free loop burns (issue #272).
+  # log() is compared with a calibration loop doing the same two printfs
+  # and one append without the timestamp, in the same process, best of
+  # five interleaved rounds. Measured ratio: ~1.7x idle and ~1.7x under
+  # 40 niced CPU hogs on 10 cores. A 3x costlier log() reads ~5x and the
+  # legacy echo|tee -a pipeline ~70x (its forks land in children time).
+  # Timed in a plain bash child: the bats DEBUG trap would bill its own
+  # per-statement overhead onto the measurement.
+  local result best_cal best_log
+  result="$(
+    LOGFILE="$LOGFILE" REPO="$ROOT_DIR" TIMES_FILE="$TMPHOME/times.out" bash <<'BENCH'
+source "$REPO/lib/logging.sh"
+# cpu_us VAR: CPU microseconds this shell and its children used so far.
+# `times >file` keeps it in this process — $(times) would time a subshell.
+cpu_us() {
+  local a b c d f m s int frac tot=0
+  times >"$TIMES_FILE"
+  { read -r a b; read -r c d; } <"$TIMES_FILE"
+  for f in "$a" "$b" "$c" "$d"; do
+    m="${f%%m*}"
+    s="${f#*m}"
+    s="${s%s}"
+    int="${s%%.*}"
+    frac="${s#*.}000000"
+    frac="${frac:0:6}"
+    tot=$((tot + m * 60000000 + int * 1000000 + 10#$frac))
+  done
+  printf -v "$1" '%s' "$tot"
+}
+timestamp >/dev/null # seed once, outside the timed loops
+n=1000
+best_cal=""
+best_log=""
+r=0
+while [ "$r" -lt 5 ]; do
+  cpu_us t0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    line="[2000-01-01 00:00:00] bench $i"
+    printf '%s\n' "$line" >/dev/null
+    printf '%s\n' "$line" >>"$LOGFILE"
+    i=$((i + 1))
+  done
+  cpu_us t1
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    log "bench $i" >/dev/null
+    i=$((i + 1))
+  done
+  cpu_us t2
+  cal=$((t1 - t0))
+  lg=$((t2 - t1))
+  if [ -z "$best_cal" ] || [ "$cal" -lt "$best_cal" ]; then best_cal=$cal; fi
+  if [ -z "$best_log" ] || [ "$lg" -lt "$best_log" ]; then best_log=$lg; fi
+  r=$((r + 1))
+done
+echo "$best_cal $best_log"
+BENCH
+  )" || fail "timed run failed"
+  best_cal="${result% *}"
+  best_log="${result#* }"
+  # `times` reports milliseconds; a calibration loop under 5 ms would
+  # make the ratio mostly rounding noise.
+  [ "$best_cal" -ge 5000 ] || skip "CPU clock too coarse (calibration ${best_cal}us)"
+  [ "$best_log" -lt $((best_cal * 3)) ] \
+    || fail "log() x1000 used ${best_log}us CPU vs calibration ${best_cal}us (limit 3x)"
 }
