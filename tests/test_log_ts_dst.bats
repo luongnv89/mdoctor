@@ -21,6 +21,8 @@ SPRING=1774746000
 FALL=1792890000
 
 setup() {
+  # log() appends to ${LOGFILE:-/tmp/cleanup.log}; keep it in the test dir.
+  export LOGFILE="$BATS_TEST_TMPDIR/mdoctor.log"
   DATE_CALLS="$BATS_TEST_TMPDIR/date_calls"
   : > "$DATE_CALLS"
   _MDOCTOR_TS_SEED_EPOCH=""
