@@ -52,30 +52,57 @@ fix_lane_stub_path() {
 # SANDBOX_HOME in the calling shell — callers must invoke it directly
 # (never inside "$( ... )", which would subshell away the HOME export).
 fix_lane_sandbox_home() {
-  # Trust boundary: this function rm -rf's under "$1" — refuse an empty
-  # or all-slash base up front, then canonicalize the base (resolves "."
-  # and ".." plus symlinks such as macOS /var/folders pointing at
-  # /private/var/folders) and refuse one that still resolves to the
-  # filesystem root, so "$home" can never collapse onto "/", "/home" or
-  # any other system directory.
-  # ponytail: a base that is a symlink to a broad parent (e.g. /Users)
-  # still passes; the lane only ever passes a fresh mktemp dir, and
-  # closing every alias would need production-grade path policy here.
-  local base="${1:-}"
-  case "${base//\//}" in
+  # Trust boundary: this function rm -rf's under "$1", so every base is
+  # refused unless it provably sits inside the test fixture root (#257).
+  # A base that is itself a symlink is refused before mkdir: its target is
+  # somebody else's directory even when that target lies inside the root.
+  # The canonical base (pwd -P resolves ".", ".." and symlinked ancestors
+  # such as macOS /var -> /private/var) must then sit strictly under the
+  # canonical fixture root; both sides are canonicalised so a root reached
+  # through a symlink still matches. The root comes from the environment
+  # only — fixture_root() falls back to $HOME, which is already the
+  # sandbox when a test re-calls this function — and an unset or
+  # unresolvable root refuses rather than skipping the check.
+  # Residual: a base reached through a symlinked ancestor (or "link/.")
+  # whose target is still inside the fixture root is accepted, and mkdir -p
+  # runs before the containment check, so a refused out-of-root base can
+  # leave empty directories behind (nothing is ever removed there).
+  local given="${1:-}" base root
+  case "${given//\//}" in
     "")
       echo "fix_lane_sandbox_home: non-empty BASE_DIR required, got '${1:-}'" >&2
       return 1
       ;;
   esac
-  base="$(mkdir -p "$base" && cd "$base" && pwd -P)" || {
-    echo "fix_lane_sandbox_home: cannot create BASE_DIR '$base'" >&2
+  # [ -L "link/" ] follows the link, so test the name without its slashes.
+  if [ -L "${given%"${given##*[!/]}"}" ]; then
+    echo "fix_lane_sandbox_home: BASE_DIR '$given' is a symlink" >&2
+    return 1
+  fi
+  base="$(mkdir -p "$given" && cd "$given" && pwd -P)" || {
+    echo "fix_lane_sandbox_home: cannot create BASE_DIR '$given'" >&2
     return 1
   }
   if [ "$base" = "/" ]; then
     echo "fix_lane_sandbox_home: degenerate BASE_DIR resolves to /" >&2
     return 1
   fi
+  root="${MDOCTOR_FIXTURE_ROOT:-${FIXTURE_ROOT:-}}"
+  if [ -z "$root" ]; then
+    echo "fix_lane_sandbox_home: no fixture root set (MDOCTOR_FIXTURE_ROOT or FIXTURE_ROOT)" >&2
+    return 1
+  fi
+  root="$(cd "$root" 2>/dev/null && pwd -P)" || {
+    echo "fix_lane_sandbox_home: cannot resolve fixture root '${MDOCTOR_FIXTURE_ROOT:-${FIXTURE_ROOT:-}}'" >&2
+    return 1
+  }
+  case "$base" in
+    "$root"/*) ;;
+    *)
+      echo "fix_lane_sandbox_home: BASE_DIR '$given' resolves to '$base', outside the fixture root '$root'" >&2
+      return 1
+      ;;
+  esac
   local home="$base/home"
   rm -rf "$home"
   mkdir -p "$home/.Trash" "$home/Library/Caches" "$home/Library/Logs"
