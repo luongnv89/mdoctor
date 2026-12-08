@@ -64,11 +64,15 @@ md_init() {
 # local UTC offset once per process, SECONDS supplies per-call deltas, and
 # a civil-from-days conversion (Hinnant's algorithm) renders local time in
 # pure arithmetic. Cost per call after seeding: zero forks, zero execs.
-# Known limit: the UTC offset is sampled at seed time — a process spanning
-# a DST transition keeps the seeded offset until restart (identical class
-# of staleness as a cached `date` call; sessions are minutes, not days).
+# DST (issue #256): the seed is re-taken when the epoch enters a new
+# 15-minute UTC slot. Every real-world UTC offset change happens on such
+# a boundary (offsets are whole quarter-hours, transitions fall on them),
+# so the first line after a transition already uses the new offset, at
+# a cost of one `date` exec per 15 minutes of wall time.
+_MDOCTOR_TS_RESEED_SLOT_SECS=900
 _MDOCTOR_TS_SEED_EPOCH=""
 _MDOCTOR_TS_SEED_SECONDS=""
+_MDOCTOR_TS_SEED_SLOT=""
 _MDOCTOR_TS_OFFSET=""
 _MDOCTOR_TS_EPOCH=""
 _MDOCTOR_TS_FMT=""
@@ -106,6 +110,7 @@ _mdoctor_ts_seed() {
       ;;
   esac
   _MDOCTOR_TS_SEED_EPOCH=$epoch
+  _MDOCTOR_TS_SEED_SLOT=$(( epoch / _MDOCTOR_TS_RESEED_SLOT_SECS ))
   _MDOCTOR_TS_FMT_EPOCH=""
   return 0
 }
@@ -118,6 +123,13 @@ _mdoctor_ts_epoch_now() {
   local now=$(( _MDOCTOR_TS_SEED_EPOCH + SECONDS - _MDOCTOR_TS_SEED_SECONDS ))
   if [ "$now" -lt "$_MDOCTOR_TS_SEED_EPOCH" ]; then
     # SECONDS was reset under us — reseed rather than print garbage.
+    _mdoctor_ts_seed || return 1
+    now=$(( _MDOCTOR_TS_SEED_EPOCH + SECONDS - _MDOCTOR_TS_SEED_SECONDS ))
+  elif [ $(( now / _MDOCTOR_TS_RESEED_SLOT_SECS )) -ne "$_MDOCTOR_TS_SEED_SLOT" ]; then
+    # New 15-minute slot: a UTC offset change (DST) can only happen on
+    # this boundary, so re-read the offset. The slot is taken from the
+    # fresh epoch, so a derived clock running slightly ahead re-seeds
+    # once more when the real clock crosses, never on every call.
     _mdoctor_ts_seed || return 1
     now=$(( _MDOCTOR_TS_SEED_EPOCH + SECONDS - _MDOCTOR_TS_SEED_SECONDS ))
   fi
