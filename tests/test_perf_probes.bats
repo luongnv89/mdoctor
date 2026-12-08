@@ -11,6 +11,8 @@
 # One intentional exception, asserted separately: the retired duplicate
 # load sample in the contention correlation now honors the pinned load
 # like every other load consumer (see the contention test below).
+# Issue #255 later changed the macOS swap-thrashing line on purpose: it
+# names the memory-pressure level instead of a synthetic iowait figure.
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -297,16 +299,15 @@ EOF
     ./mdoctor diagnose >"$TEST_TMP/probe_swap_unhealthy.raw.txt" 2>&1
   strip_ansi "$TEST_TMP/probe_swap_unhealthy.raw.txt" >"$TEST_TMP/probe_swap_unhealthy.txt"
   if is_macos; then
-    # macOS swap arm prints the raw sysctl line; thrashing is still
-    # detected, but through the macOS proxy — pressure level 4 + swap
-    # over MDOCTOR_DIAG_PRESSURE_SWAP raises iowait to
-    # MDOCTOR_DIAG_IOWAIT_HIGH (30), so the pinned line reads
-    # "iowait=30%", not the Linux DIAG_LINUX_IOWAIT_PCT=50.
+    # macOS swap arm prints the raw sysctl line; thrashing is decided
+    # from pressure level 4 + swap over MDOCTOR_DIAG_THRASH_SWAP, and the
+    # line names the pressure level — macOS samples no iowait, so no
+    # iowait figure appears (#255 retired the synthetic "iowait=30%").
     grep -E "Swap: |SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_unhealthy.txt" \
       | sed -E 's/Swap: .*/Swap: NORM/' >"$TEST_TMP/probe_swap_unhealthy.excerpt.txt"
     cat >"$TEST_TMP/probe_swap_unhealthy.expected.txt" <<'EOF'
   ℹ️ Swap: NORM
-  ❌ SWAP THRASHING DETECTED: swap=90% iowait=30%
+  ❌ SWAP THRASHING DETECTED: swap=90% memory pressure=critical
 EOF
   else
     grep -E "Swap: [0-9]+% used|SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_unhealthy.txt" \

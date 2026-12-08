@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- `mdoctor diagnose` on macOS no longer fakes a 30% iowait to flag swap thrashing (#255): the verdict comes from the memory-pressure level and swap use, and the thrashing and swap-pressure lines read `swap=X% memory pressure=<level>` (`normal`, `elevated`, `critical`, or `unknown` when the level is unreadable) instead of an iowait figure macOS never sampled. Linux output is unchanged
 - Freed-space reporting is consistent (#263): a dry-run `clean` and `clean -m <module>` now print "Estimated space that COULD be freed: ~X (pre-flight estimate…)", the same figure the `--force` pre-flight's "Estimated reclaim size" shows for the same targets, instead of a df delta that was always 0 KB. A forced run's footer reads "Actual space freed (df before/after): X (pre-flight estimate: ~Y)" in place of the misleading "Estimated space freed"
 - `clean` no longer reads as aborted by one undeletable file: every module still runs, the run ends with a "Failed targets" summary (each target with its reason) and a "Skipped targets" list, and the exit code is the first failure's code instead of the last one's; the footer names every failing module. `clean -m` and `clean -i` print the same summary. The `caches` module skips (and lists) the cache of an app that is running, matched best-effort by exact process name (the entry name, the last segment of a bundle id, or the first word of a hyphenated name), e.g. `claude-cli-nodejs` while `claude` runs (#261)
 

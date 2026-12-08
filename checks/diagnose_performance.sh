@@ -713,30 +713,55 @@ check_swap_thrashing() {
     swap_pct="$DIAG_SWAP_PCT"
   fi
 
-  # Get iowait (sampled on Linux to reflect current pressure)
-  if is_linux && [ -f /proc/stat ]; then
-    iowait_pct=$(get_linux_iowait_pct)
-  elif is_macos; then
-    # macOS proxy: high memory pressure + swap activity = likely thrashing
-    # (pressure sampled via lib/perf_probes.sh; unreadable level falls
-    # back to 1/normal as before).
-    local pressure_rec pressure _pkey
+  local verdict="" detail
+  if is_macos; then
+    # macOS does not expose Linux-style CPU iowait, so the verdict comes
+    # from the kernel's memory-pressure level plus swap use, and the line
+    # names that level instead of an iowait figure nobody sampled (#255).
+    # An unreadable level is reported "unknown" and never counts as
+    # critical.
+    local pressure_rec pressure _pkey label
     pressure_rec=$(perf_probe_mem_pressure 2>/dev/null || true)
     read -r _pkey pressure _ <<< "$pressure_rec"
-    [ -z "$pressure" ] && pressure=1
+    case "$pressure" in
+      1) label="normal" ;;
+      2) label="elevated" ;;
+      4) label="critical" ;;
+      *) label="${pressure:-unknown}" ;;
+    esac
+    detail="swap=${swap_pct}% memory pressure=${label}"
     if [ "$pressure" = "4" ] && (( swap_pct > MDOCTOR_DIAG_PRESSURE_SWAP )); then
-      iowait_pct=$MDOCTOR_DIAG_IOWAIT_HIGH  # Artificially high to trigger thrashing warning
+      if (( swap_pct > MDOCTOR_DIAG_THRASH_SWAP )); then
+        verdict="fail"
+      else
+        verdict="warn"
+      fi
+    elif (( swap_pct > MDOCTOR_DIAG_HEAVY_SWAP )); then
+      verdict="warn"
+    fi
+  else
+    # Get iowait (sampled on Linux to reflect current pressure)
+    if is_linux && [ -f /proc/stat ]; then
+      iowait_pct=$(get_linux_iowait_pct)
+    fi
+    detail="swap=${swap_pct}% iowait=${iowait_pct}%"
+    if (( swap_pct > MDOCTOR_DIAG_THRASH_SWAP && iowait_pct > MDOCTOR_DIAG_THRASH_IO )); then
+      verdict="fail"
+    elif (( swap_pct > MDOCTOR_DIAG_HEAVY_SWAP || iowait_pct > MDOCTOR_DIAG_HEAVY_IO )); then
+      verdict="warn"
     fi
   fi
 
-  if (( swap_pct > MDOCTOR_DIAG_THRASH_SWAP && iowait_pct > MDOCTOR_DIAG_THRASH_IO )); then
-    status_fail "SWAP THRASHING DETECTED: swap=${swap_pct}% iowait=${iowait_pct}%"
-    add_diagnosis_action "critical" "System is thrashing between RAM and swap. This causes severe performance degradation. Free RAM immediately by closing applications or adding more memory."
-    return 0
-  elif (( swap_pct > MDOCTOR_DIAG_HEAVY_SWAP || iowait_pct > MDOCTOR_DIAG_HEAVY_IO )); then
-    status_warn "Potential swap pressure: swap=${swap_pct}% iowait=${iowait_pct}%"
-    add_diagnosis_action "warning" "System approaching swap thrashing conditions. Monitor memory usage and consider freeing RAM."
-  fi
+  case "$verdict" in
+    fail)
+      status_fail "SWAP THRASHING DETECTED: ${detail}"
+      add_diagnosis_action "critical" "System is thrashing between RAM and swap. This causes severe performance degradation. Free RAM immediately by closing applications or adding more memory."
+      ;;
+    warn)
+      status_warn "Potential swap pressure: ${detail}"
+      add_diagnosis_action "warning" "System approaching swap thrashing conditions. Monitor memory usage and consider freeing RAM."
+      ;;
+  esac
 }
 
 ########################################
