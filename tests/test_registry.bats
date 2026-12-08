@@ -5,6 +5,8 @@
 # - doctor.sh carries no register_module duplicate; count derived
 # - throwaway registry entry propagates to list/help/errors/dispatch lookup
 
+load 'helpers/bats_timeout'
+
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 
 setup() {

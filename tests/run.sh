@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # tests/run.sh — the suite entry point (Task 6.2): delegates to bats-core
-# for per-assertion reporting, a named filter, JUnit output for CI and a
-# per-file watchdog so a hanging test fails instead of blocking the run.
+# for per-assertion reporting, a named filter, JUnit output for CI, and a
+# per-test timeout under a per-file watchdog so a hanging test fails
+# instead of blocking the run.
 #
 # Usage: ./tests/run.sh [-f PATTERN] [--shard I/N] [--list] [file.bats ...]
 #   -f PATTERN    only run tests whose name matches the extended regex
@@ -10,6 +11,12 @@
 #                 over the resolved list — issue #206, the macOS CI legs)
 #   --list        print the resolved .bats file list and exit (runs nothing)
 #   files...      run only these .bats files (default: tests/*.bats)
+#
+# Environment:
+#   MDOCTOR_TEST_TIMEOUT       seconds one test may run before bats fails
+#                              it with "# timeout after Ns" (default 420)
+#   MDOCTOR_TEST_FILE_TIMEOUT  seconds one .bats file may run, setup_file
+#                              and teardown_file included (default 600)
 #
 # The runner self-provisions bats-core at a pinned SHA into the user cache
 # on first use (no vendored dependency; MDOCTOR_BATS_BIN overrides the
@@ -27,6 +34,10 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BATS_SHA="7868b95ea08b22bc76f2585e51cf4b7b3ff124ef" # bats-core v1.14.0
 BATS_REPO="https://github.com/bats-core/bats-core.git"
 FILE_TIMEOUT="${MDOCTOR_TEST_FILE_TIMEOUT:-600}"
+# Per-test timeout (issue #258). The slowest test on CI is
+# test_doc_examples on macOS at ~265 s (Linux 16.5 s, kcov 24.5 s), so 420
+# leaves ~1.6x headroom and stays under the 600 s file cap.
+TEST_TIMEOUT="${MDOCTOR_TEST_TIMEOUT:-420}"
 
 # Hermetic suite (Task 0.1): shadow `docker`, `apt-get` and `sudo` with
 # stubs that record argv instead of reaching a real daemon or the package
@@ -99,7 +110,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -108,6 +119,26 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+# --- Per-test timeout (issue #258) -----------------------------------------
+# Leading zeros are rejected too: bats reads the value as a bash integer,
+# where 010 is octal and 08 is an error.
+case "$TEST_TIMEOUT" in
+  ''|*[!0-9]*|0*)
+    echo "Invalid MDOCTOR_TEST_TIMEOUT '$TEST_TIMEOUT' (expected a positive integer of seconds)" >&2
+    exit 2
+    ;;
+esac
+# Set unconditionally so an inherited BATS_TEST_TIMEOUT never overrides it.
+export BATS_TEST_TIMEOUT="$TEST_TIMEOUT"
+case "$FILE_TIMEOUT" in
+  ''|*[!0-9]*) ;;
+  *)
+    if [ "$TEST_TIMEOUT" -ge "$FILE_TIMEOUT" ]; then
+      echo "WARNING: MDOCTOR_TEST_TIMEOUT ($TEST_TIMEOUT s) >= MDOCTOR_TEST_FILE_TIMEOUT ($FILE_TIMEOUT s): the per-file cap fires first and no test is named" >&2
+    fi
+    ;;
+esac
 
 # --- Collect test files ----------------------------------------------------
 if [ "${#FILES[@]}" -eq 0 ]; then
@@ -213,10 +244,13 @@ for test_file in "${FILES[@]}"; do
     fi
   fi
 
-  # Per-file watchdog: a deliberately hanging test fails within the
-  # timeout instead of blocking the run. (ponytail: per-FILE watchdog,
-  # not per-test — bats-core has no native per-test timeout; upgrade when
-  # bats ships one or a per-test watchdog helper is added.)
+  # Two-level timeout (issue #258). Per test: bats' native
+  # BATS_TEST_TIMEOUT (exported above) fails only the hung test, reported
+  # as "not ok N <name> # timeout after Ns", and the file carries on.
+  # Per file: `timeout "$FILE_TIMEOUT"` stays as the outer cap because
+  # BATS_TEST_TIMEOUT does not cover setup_file/teardown_file. The
+  # workaround for bats-core #1206 (a failing test waiting out the whole
+  # timeout) lives in tests/helpers/bats_timeout.bash.
   rc=0
   # Pretty formatter uses tput; CI runs without $TERM — fall back to TAP.
   local_fmt=pretty
