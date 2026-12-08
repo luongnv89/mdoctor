@@ -453,8 +453,8 @@ mdoctor/
 │   ├── check_bash32.sh  # Bash 3.2 banned-construct scanner
 │   └── check_version.sh # Version consistency check
 ├── tests/
-│   ├── run.sh            # bats-core delegation, filter, JUnit, watchdog
-│   ├── helpers/          # assert.bash, fixture.bash, fixes_lane.bash, PATH stubs (bin/, bin-macos/)
+│   ├── run.sh            # bats-core delegation, filter, JUnit, per-test timeout, per-file watchdog
+│   ├── helpers/          # assert.bash, bats_timeout.bash, fixture.bash, fixes_lane.bash, PATH stubs (bin/, bin-macos/)
 │   └── test_*.bats       # Regression coverage for parsing/safety/cleanup behavior
 ├── openspec/            # Task-scoped change artifacts and archived specs
 └── docs/                # Documentation (8 files)

@@ -25,9 +25,11 @@ Command of record: `./tests/run.sh` (bats-core suite, per-assertion
 reporting, every file must pass). The runner self-provisions bats-core
 v1.14.0 at a pinned SHA into `~/.cache/mdoctor/` on first use (override:
 `MDOCTOR_BATS_BIN`, filter: `./tests/run.sh -f '<name>'`, CI sharding:
-`./tests/run.sh --shard 1/2` / `--list`). Each file runs
-under a 300 s watchdog (`MDOCTOR_TEST_FILE_TIMEOUT`); JUnit output lands
-in `test-results/junit.xml`.
+`./tests/run.sh --shard 1/2` / `--list`). Each test runs under bats'
+native per-test timeout, 420 s by default (`MDOCTOR_TEST_TIMEOUT`; a hung
+test fails as `# timeout after Ns`), and each file under a 600 s outer
+watchdog (`MDOCTOR_TEST_FILE_TIMEOUT`); JUnit output lands in
+`test-results/junit.xml`.
 
 The suite is hermetic since Task 0.1: the force test
 (`tests/test_force_preflight_resilience.bats`) stops after its pre-flight
