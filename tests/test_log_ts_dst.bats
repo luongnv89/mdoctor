@@ -5,6 +5,8 @@
 # that spans a DST transition logs the new local time without a restart.
 # `date` is stubbed: FAKE_EPOCH/FAKE_Z play the system clock and zone,
 # SECONDS plays elapsed time, and each stub call is counted in a file.
+# The stub answers only the seed's '+%s %z' form: bats-core calls `date`
+# for its own timing on Bash 3.2 (no EPOCHREALTIME), which must stay real.
 
 load 'helpers/assert'
 
@@ -31,8 +33,12 @@ setup() {
 }
 
 date() {
+  if [ "$#" -ne 1 ] || [ "$1" != '+%s %z' ]; then
+    command date "$@"
+    return
+  fi
   printf 'x\n' >> "$DATE_CALLS"
-  printf '%s %s\n' "$FAKE_EPOCH" "$FAKE_Z"
+  printf '%s %s\n' "${FAKE_EPOCH-}" "${FAKE_Z-}"
 }
 
 date_calls() {
@@ -93,4 +99,19 @@ expect_ts_prefix() {
   FAKE_EPOCH=$((SPRING + 20)); FAKE_Z="+0200"; SECONDS=70
   expect_ts_prefix "2026-03-29 03:00:"
   [ "$(date_calls)" -eq 3 ]
+}
+
+@test "a failed re-seed at the boundary keeps the old seed and retries next call" {
+  FAKE_EPOCH=$((SPRING - 30)); FAKE_Z="+0100"; SECONDS=0
+  expect_ts_prefix "2026-03-29 01:59:"
+
+  # The boundary re-seed fails (unparsable date output).
+  FAKE_EPOCH="garbage"; SECONDS=50
+  _mdoctor_ts_epoch_now && fail "expected the failed seed to return 1"
+  [ "$_MDOCTOR_TS_SEED_EPOCH" -eq $((SPRING - 30)) ]
+  [ "$_MDOCTOR_TS_SEED_SECONDS" -eq 0 ]
+
+  # Next call still sees a new slot, retries, and gets the new offset.
+  FAKE_EPOCH=$((SPRING + 25)); FAKE_Z="+0200"; SECONDS=55
+  expect_ts_prefix "2026-03-29 03:00:"
 }

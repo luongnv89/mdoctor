@@ -61,9 +61,9 @@ md_init() {
 # The issue proposed printf '%(...)T', but that conversion is Bash 4.2+ and
 # the 3.2 floor is an invariant, so timestamps are derived without any
 # per-call process: a single `date '+%s %z'` exec seeds the epoch and the
-# local UTC offset once per process, SECONDS supplies per-call deltas, and
-# a civil-from-days conversion (Hinnant's algorithm) renders local time in
-# pure arithmetic. Cost per call after seeding: zero forks, zero execs.
+# local UTC offset, SECONDS supplies per-call deltas, and a civil-from-days
+# conversion (Hinnant's algorithm) renders local time in pure arithmetic.
+# Cost per call between seeds: zero forks, zero execs.
 # DST (issue #256): the seed is re-taken when the epoch enters a new
 # 15-minute UTC slot. Every real-world UTC offset change happens on such
 # a boundary (offsets are whole quarter-hours, transitions fall on them),
@@ -81,9 +81,9 @@ _MDOCTOR_TS_FMT_EPOCH=""
 # One `date '+%s %z'` exec: epoch + offset (e.g. "1789247417 +0200").
 # Returns 1 when `date` is unavailable so callers fall back to exec'ing it.
 _mdoctor_ts_seed() {
-  local out epoch z zd sign hh mm
+  local out epoch z zd sign hh mm secs
   out="$(date '+%s %z' 2>/dev/null)"
-  _MDOCTOR_TS_SEED_SECONDS=$SECONDS
+  secs=$SECONDS
   epoch="${out%% *}"
   case "$epoch" in
     ''|*[!0-9]*) return 1 ;;
@@ -109,6 +109,9 @@ _mdoctor_ts_seed() {
       fi
       ;;
   esac
+  # Seed state changes only on success: a failed exec leaves the previous
+  # seed whole, so the next call still lands in a new slot and retries.
+  _MDOCTOR_TS_SEED_SECONDS=$secs
   _MDOCTOR_TS_SEED_EPOCH=$epoch
   _MDOCTOR_TS_SEED_SLOT=$(( epoch / _MDOCTOR_TS_RESEED_SLOT_SECS ))
   _MDOCTOR_TS_FMT_EPOCH=""
