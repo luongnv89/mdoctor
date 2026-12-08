@@ -19,7 +19,8 @@
 # generated fixture files, under env -i with its own fixture root and run
 # id: the nested run's EXIT trap sweeps by run id, so inheriting the
 # outer ids would delete this file's sandbox. Hangs are bounded
-# (`sleep 30`) and the timeouts that end them are 2 s.
+# (`sleep 30` per test, `sleep 15` in setup_file) and the timeouts that
+# end them are 2 s.
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -65,9 +66,14 @@ EOF
   printf '%s\n' "$BATS_TEST_TIMEOUT" >"$PROBE_OUT"
 }
 EOF
+  # The sleep's pid goes to HANG_PID_FILE so the test can kill it: BusyBox
+  # timeout (the bash:3.2 image) signals only the bats pid, not its group,
+  # so without the kill this sleep outlives the cap as an orphan.
   cat >"$SANDBOX/tests/fx_setup_file_hang.bats" <<'EOF'
 setup_file() {
-  sleep 30
+  sleep 15 &
+  printf '%s\n' "$!" >"$HANG_PID_FILE"
+  wait "$!"
 }
 @test "never reached" {
   true
@@ -76,14 +82,30 @@ EOF
 }
 
 teardown_file() {
+  _kill_setup_file_hang
   rm -rf "$TEST_TMP"
+}
+
+# _kill_setup_file_hang — kill the fx_setup_file_hang sleep if it is still
+# running. GNU timeout kills the whole process group, BusyBox timeout only
+# the bats pid: the orphaned sleep (and the bats processes waiting on it)
+# would otherwise keep this file's bats open until the sleep ends.
+_kill_setup_file_hang() {
+  local pid
+  [ -s "$TEST_TMP/hang.pid" ] || return 0
+  pid="$(cat "$TEST_TMP/hang.pid")"
+  rm -f "$TEST_TMP/hang.pid"
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  kill "$pid" 2>/dev/null || true
 }
 
 # _nested [VAR=value ...] -- [run.sh args ...] — run the sandbox run.sh
 # with only the given variables on top of a minimal environment. stdout
 # lands in $TEST_TMP/out, stderr in $TEST_TMP/err, the exit code in
-# $nested_rc. Files, not `run`: an orphaned sleep holding a capture pipe
-# (or bats' fd 3) would stall this file until it exits.
+# $nested_rc. Files, not `run`, and fd 3 closed: an orphaned sleep
+# holding a capture pipe (or bats' fd 3) would stall the test until it
+# exits. That does not cover every fd the outer bats holds, so a fixture
+# that can leave an orphan must also kill it (_kill_setup_file_hang).
 _nested() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do
@@ -177,13 +199,15 @@ _nested() {
 @test "the per-file cap still ends a hang in setup_file" {
   command -v timeout >/dev/null 2>&1 || skip "timeout(1) not installed: run.sh runs files uncapped"
   local start=$SECONDS elapsed
-  _nested MDOCTOR_TEST_FILE_TIMEOUT=2 MDOCTOR_TEST_TIMEOUT=60 -- "$SANDBOX/tests/fx_setup_file_hang.bats"
+  _nested MDOCTOR_TEST_FILE_TIMEOUT=2 MDOCTOR_TEST_TIMEOUT=60 HANG_PID_FILE="$TEST_TMP/hang.pid" \
+    -- "$SANDBOX/tests/fx_setup_file_hang.bats"
   elapsed=$((SECONDS - start))
+  _kill_setup_file_hang
 
   [ "$nested_rc" -ne 0 ] || fail "run.sh exited 0 although setup_file hung"
   grep -q '(file failed with rc=' "$TEST_TMP/out" || fail "file not reported failed: $(cat "$TEST_TMP/out")"
   grep -q '1 file(s) failed' "$TEST_TMP/out" || fail "summary does not count the file: $(cat "$TEST_TMP/out")"
-  [ "$elapsed" -lt 20 ] || fail "setup_file hang took ${elapsed}s, the 2s file cap did not end it"
+  [ "$elapsed" -lt 12 ] || fail "setup_file hang took ${elapsed}s, the 2s file cap did not end it"
 }
 
 @test "run.sh documents both timeouts and drops the stale no-per-test note" {
