@@ -133,6 +133,98 @@ teardown() {
   [ "$HOME" = "$SANDBOX_HOME" ] || fail "guard path clobbered HOME"
 }
 
+# ---------------------------------------------------------------------
+# Issue #257 — the sandbox-home guard must refuse every base that could
+# aim its rm -rf outside the fixture root. Each refusal below runs inside
+# "$( )" against decoys under this test's own directory, with a canary
+# under the would-be "$base/home": a guard that stops refusing deletes
+# the canary instead of anything real.
+# ---------------------------------------------------------------------
+
+@test "fixes lane: sandbox-home guard refuses a symlinked base and leaves its target alone (issue #257)" {
+  # The target sits INSIDE the fixture root, so only the symlink refusal
+  # (not containment) can save the canary.
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/symlink" form rc out
+  mkdir -p "$t/target/home"
+  printf 'keep\n' >"$t/target/home/canary.txt"
+  ln -s "$t/target" "$t/link"
+  for form in "$t/link" "$t/link/" "$t/link///"; do
+    rc=0
+    out="$(fix_lane_sandbox_home "$form" 2>&1)" || rc=$?
+    [ "$rc" -eq 1 ] || fail "symlinked base '$form' accepted (rc=$rc)"
+    echo "$out" | grep -q "is a symlink" || fail "wrong refusal for '$form': $out"
+    [ -e "$t/target/home/canary.txt" ] || fail "canary under the symlink target removed for '$form'"
+  done
+  [ "$HOME" = "$SANDBOX_HOME" ] || fail "guard path clobbered HOME"
+}
+
+@test "fixes lane: sandbox-home guard refuses a base resolving outside the fixture root (issue #257)" {
+  # The root is narrowed to $t/root so "outside" stays inside this test's
+  # directory. None of these bases is itself a symlink: a symlinked
+  # ancestor, a ".." escape, a prefix sibling and the root itself.
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/contain" base rc out
+  mkdir -p "$t/root/home" "$t/outside/sub/home" "$t/root-x/home"
+  printf 'keep\n' >"$t/root/home/canary.txt"
+  printf 'keep\n' >"$t/outside/sub/home/canary.txt"
+  printf 'keep\n' >"$t/root-x/home/canary.txt"
+  ln -s "$t/outside" "$t/root/link"
+  for base in "$t/root/link/sub" "$t/root/../outside/sub" "$t/root-x" "$t/root"; do
+    rc=0
+    out="$(MDOCTOR_FIXTURE_ROOT="$t/root"; fix_lane_sandbox_home "$base" 2>&1)" || rc=$?
+    [ "$rc" -eq 1 ] || fail "out-of-root base '$base' accepted (rc=$rc)"
+    echo "$out" | grep -q "outside the fixture root" || fail "wrong refusal for '$base': $out"
+  done
+  [ -e "$t/outside/sub/home/canary.txt" ] || fail "canary outside the fixture root removed"
+  [ -e "$t/root-x/home/canary.txt" ] || fail "canary under the prefix sibling removed"
+  [ -e "$t/root/home/canary.txt" ] || fail "canary under the fixture root itself removed"
+  [ "$HOME" = "$SANDBOX_HOME" ] || fail "guard path clobbered HOME"
+}
+
+@test "fixes lane: sandbox-home guard refuses when no fixture root is set (issue #257)" {
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/noroot" rc=0 out
+  mkdir -p "$t/base/home"
+  printf 'keep\n' >"$t/base/home/canary.txt"
+  out="$(unset MDOCTOR_FIXTURE_ROOT FIXTURE_ROOT; fix_lane_sandbox_home "$t/base" 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] || fail "base accepted with no fixture root (rc=$rc)"
+  echo "$out" | grep -q "no fixture root set" || fail "wrong refusal with no fixture root: $out"
+  [ -e "$t/base/home/canary.txt" ] || fail "canary removed with no fixture root"
+}
+
+@test "fixes lane: sandbox-home guard refuses an unresolvable fixture root (issue #257)" {
+  # FIXTURE_ROOT stays valid and contains the base: a set-but-broken
+  # MDOCTOR_FIXTURE_ROOT must refuse, never fall back to it.
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/badroot" rc=0 out
+  mkdir -p "$t/base/home"
+  printf 'keep\n' >"$t/base/home/canary.txt"
+  out="$(MDOCTOR_FIXTURE_ROOT="$t/missing-root"; fix_lane_sandbox_home "$t/base" 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] || fail "base accepted under an unresolvable fixture root (rc=$rc)"
+  echo "$out" | grep -q "cannot resolve fixture root '$t/missing-root'" || fail "wrong refusal for an unresolvable root: $out"
+  [ -e "$t/base/home/canary.txt" ] || fail "canary removed under an unresolvable fixture root"
+}
+
+@test "fixes lane: sandbox-home guard accepts a base under a fixture root reached through a symlink (issue #257)" {
+  # Portable stand-in for macOS /var -> /private/var: the root is named
+  # through a symlinked ancestor, so the base only matches when both
+  # sides are canonicalised.
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/alias" rc=0 out expected
+  mkdir -p "$t/real/root"
+  ln -s "$t/real" "$t/alias"
+  expected="$(cd "$t/real/root" && pwd -P)/base/home"
+  out="$(MDOCTOR_FIXTURE_ROOT="$t/alias/root"; fix_lane_sandbox_home "$t/alias/root/base" 2>&1 && printf '%s\n' "$HOME")" || rc=$?
+  [ "$rc" -eq 0 ] || fail "base under an aliased fixture root refused (rc=$rc): $out"
+  [ "$out" = "$expected" ] || fail "sandbox HOME is '$out', expected '$expected'"
+  [ -d "$expected/Library/Caches" ] || fail "sandbox layout missing under $expected"
+}
+
+@test "fixes lane: sandbox-home guard names the given base when it cannot be created (issue #257)" {
+  local t="$TEST_TMP/$BATS_TEST_NUMBER/nocreate" rc=0 out
+  mkdir -p "$t"
+  printf 'not a directory\n' >"$t/afile"
+  out="$(fix_lane_sandbox_home "$t/afile/x" 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] || fail "base under a regular file accepted (rc=$rc)"
+  echo "$out" | grep -q "cannot create BASE_DIR '$t/afile/x'" || fail "refusal does not name the given base: $out"
+}
+
 @test "fixes lane: fix audio issues exactly the Core Audio restart sequence" {
   fix_lane_as_macos
   fix_lane_begin "$STUB_LOG"
