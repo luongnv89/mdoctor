@@ -312,6 +312,16 @@ cmd_clean_preflight_summary_module() {
       dev_caches_preview_docker
       total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
       ;;
+    reclaim)
+      if ! declare -f reclaim_preflight >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/reclaim.sh"
+      fi
+      # Records the plan clean_reclaim acts on (issue #280) — bare call,
+      # so the plan reaches this shell.
+      reclaim_preflight
+      total_kb=$((total_kb + RECLAIM_LISTED_KB))
+      ;;
     *)
       _has_estimate=false
       ;;

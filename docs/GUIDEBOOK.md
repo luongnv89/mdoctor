@@ -32,6 +32,7 @@ mdoctor clean --force        # Actually free disk space
 | Purge old log files | `mdoctor clean -m logs --force` | Both |
 | Clean dev dependency/tool caches (npm, pip, uv, Yarn, Gradle, Homebrew, Docker) | `mdoctor clean -m dev_caches --force` | Both |
 | Remove git worktrees that are safe to delete (branches kept) | `mdoctor clean -m worktrees --force` | Both |
+| Reclaim space from safe worktrees, stopped Docker containers and unused images in one run | `mdoctor clean -m reclaim --force` | Both |
 | Clean the APT package cache | `mdoctor clean -m apt --force` | Linux only |
 | Clean the pacman package cache | `mdoctor clean -m pacman --force` | Linux only |
 | Clean Xcode bloat (DerivedData, archives, simulators) | `mdoctor clean -m xcode --force` | macOS only |
@@ -117,9 +118,9 @@ mdoctor clean --force        # Actually free disk space
 
 Cleanup modules are risk-rated (`[SAFE]` modules only report — they never delete). Dry-run by default — add `--force` to actually delete.
 
-The registered cleanup set is platform-filtered: 10 on macOS / 9 on Linux (`mdoctor list` shows the live set for your machine).
+The registered cleanup set is platform-filtered: 11 on macOS / 10 on Linux (`mdoctor list` shows the live set for your machine).
 
-A full `mdoctor clean` does not run every registered module — it runs a fixed step list of 7 on macOS / 6 on Linux. The opted-out modules — `downloads` (report-only: it lists large files, never deletes), `browser` and `worktrees` — run via `mdoctor clean -m <name>` or `mdoctor clean --interactive`.
+A full `mdoctor clean` does not run every registered module — it runs a fixed step list of 7 on macOS / 6 on Linux. The opted-out modules — `downloads` (report-only: it lists large files, never deletes), `browser`, `worktrees` and `reclaim` — run via `mdoctor clean -m <name>` or `mdoctor clean --interactive` (its `all` choice skips `reclaim`, which overlaps `worktrees` and `dev_caches`).
 
 | Module | What it removes | Platform |
 |--------|-----------------|----------|
@@ -135,6 +136,7 @@ A full `mdoctor clean` does not run every registered module — it runs a fixed 
 | `dev_caches` | Package-manager caches (npm, Yarn, pnpm, pip, Conda, Maven, Gradle, Go, Cargo), stale `node_modules`, uv, pre-commit and Puppeteer caches, `brew cleanup`/`autoremove`, Docker build cache and unused images (`docker builder`/`image prune`; `MDOCTOR_DOCKER_SAFE_PRUNE=false` skips), Docker volume prune (opt-in only, `MDOCTOR_ALLOW_DOCKER_PRUNE=true`); plus CocoaPods and Xcode DerivedData on macOS | Both |
 | `xcode` | Xcode DerivedData, archives, unavailable simulators; lists simulators on older runtimes with their size and removes them only with `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true` | macOS only |
 | `worktrees` | Linked git worktrees that are safe to delete (clean, unlocked, inactive `DAYS_OLD` days, default 7; only regenerable ignored files), found via the repos under the cleanup scope roots. Uses `git worktree remove` without `--force`; branches are kept | Both |
+| `reclaim` | In one run: the worktrees `worktrees` would remove, stopped or never-started Docker containers, and Docker images no remaining container uses. Lists each item with its size, per-category subtotals and a total; `--force` removes only listed items a fresh scan still reports (`docker container rm` / `docker image rm` without `-f`, containers first), then reports the sum removed. Running containers and volumes are never touched; without Docker, or with the daemon down, only worktrees run | Both |
 
 ```bash
 mdoctor clean                        # Dry-run the full-clean step list (7 on macOS / 6 on Linux)

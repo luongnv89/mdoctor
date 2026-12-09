@@ -327,7 +327,18 @@ select_interactive_modules() {
   fi
 
   if [ "$input" = "all" ] || [ "$input" = "ALL" ]; then
-    printf '%s\n' "${_mods[*]}"
+    # 'all' skips the composite reclaim (issue #280): worktrees and
+    # dev_caches already run in it, so reclaim would scan the same
+    # worktrees and Docker data again. Pick it by number to run it.
+    local _all=""
+    for selected_module in "${_mods[@]}"; do
+      if [ "$selected_module" = reclaim ]; then
+        echo "Note: 'all' skips reclaim (it overlaps worktrees and dev_caches); pick its number to run it." >&2
+        continue
+      fi
+      _all="${_all}${_all:+ }${selected_module}"
+    done
+    printf '%s\n' "$_all"
     return 0
   fi
 

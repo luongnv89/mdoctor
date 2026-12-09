@@ -114,6 +114,20 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   is repo-wide, it runs (with `--expire <DAYS_OLD>.days.ago`) only when
   every stale entry in that repository was vetted; one kept stale entry
   holds back the prune for the whole repository.
+- `docker container rm <id>` / `docker image rm <id|repo:tag>` and
+  `git worktree remove <path>` — `cleanups/reclaim.sh` (opt-in
+  `clean -m reclaim` only, issue #280). Candidates are the worktrees the
+  `worktrees` rules select, containers in the `exited` or `created`
+  state, and images no other container uses (matched on full image IDs).
+  The pre-flight scan records the listed items as a plan; `--force`
+  removes only planned items that a fresh scan still reports, and
+  without a recorded plan it removes nothing. Removal is by full ID,
+  never with `-f` or `-v`, so Docker refuses a container that started
+  again or an image still in use; an image with more than one tag, or
+  references in more than one repository, is removed by its `repo:tag`
+  references, since Docker refuses to remove it by ID. Running containers and volumes are never
+  touched. Containers go first, and an image whose container could not
+  be removed is kept.
 
 All of these are additionally covered by the layer-2 confirmation gate
 (Task 0.5): an interactive `--force` asks `[y/N]` after the pre-flight

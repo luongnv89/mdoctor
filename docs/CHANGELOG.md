@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `reclaim` cleanup module (`mdoctor clean -m reclaim [--force]`, opt-in, never part of a full `clean`; `clean -i` `all` skips it) (#280): one scan of the git worktrees the `worktrees` module would remove, stopped or never-started Docker containers, and Docker images no remaining container uses. It lists each item with its size, per-category subtotals and a total. `--force` removes only listed items that a fresh scan still reports: containers first, then images, with `docker container rm` / `docker image rm` and never `-f` (by full ID; an image with more than one tag goes by its `repo:tag` references, which Docker requires). It then reports "Reclaimed (sum of removed items)" next to the df-based footer. When Docker is not installed or the daemon is down, the Docker categories are skipped with a notice and the worktrees still run. Running containers and volumes are never touched
+
 ## [3.3.0] - 2026-12-09
 
 ### Added
