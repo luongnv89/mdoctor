@@ -105,6 +105,10 @@ register_all_modules() {
   # explicit choice). Removal goes through `git worktree remove` without
   # --force, so git refuses anything dirty.
   register_module cleanup worktrees     Software MED clean_git_worktrees      "Git worktrees safe to delete (clean, inactive; branches kept)"
+  # reclaim (issue #280) is opt-in like worktrees: one scan of worktrees,
+  # stopped Docker containers and unused images, then removal of only the
+  # listed items. Never in CLEANUP_STEPS.
+  register_module cleanup reclaim       Software MED clean_reclaim            "Reclaim space: safe worktrees, stopped Docker containers, unused images"
   if is_debian; then
     register_module cleanup apt          System   MED clean_apt_cache          "APT package cache cleanup"
   fi
