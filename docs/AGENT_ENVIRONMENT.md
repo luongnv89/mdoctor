@@ -40,6 +40,24 @@ signal, run a single file or a name filter:
 ./tests/run.sh -f 'parsing'
 ```
 
+A hung test cannot block the run. Two timeouts apply, each overridable
+by an environment variable:
+
+- `MDOCTOR_TEST_TIMEOUT` (seconds, a positive integer; default 420):
+  exported as bats-core's native `BATS_TEST_TIMEOUT`; any other value
+  exits 2. A test past it is reported as
+  `not ok N <name> # timeout after Ns` and the rest of its file runs.
+  420 s sits above the slowest test on CI (`test_doc_examples`, ~265 s
+  on macOS).
+- `MDOCTOR_TEST_FILE_TIMEOUT` (any `timeout(1)` duration; default 600
+  seconds): the outer `timeout` around each `.bats` file, which also
+  covers `setup_file`/`teardown_file`.
+
+`tests/helpers/bats_timeout.bash` (loaded through `helpers/assert`)
+works around [bats-core #1206](https://github.com/bats-core/bats-core/issues/1206),
+where an ordinary failing test would otherwise wait out the whole
+per-test timeout.
+
 ## 3. Lint: `scripts/lint_shell.sh` (ShellCheck installed separately)
 
 The real lint entry point is:

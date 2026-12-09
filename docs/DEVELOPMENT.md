@@ -93,6 +93,16 @@ The suite is hermetic (Task 0.1) and safe to run on a developer machine:
   `apt-get` and `sudo` stubs record argv to `$MDOCTOR_STUB_LOG` instead
   of reaching a real daemon or the package system.
 
+A hanging test fails instead of blocking the run (issue #258). Each test
+runs under bats-core's native `BATS_TEST_TIMEOUT`, set from
+`MDOCTOR_TEST_TIMEOUT` (default 420 s): only the hung test fails, as
+`not ok N <name> # timeout after Ns`. Each file also runs under
+`timeout` for `MDOCTOR_TEST_FILE_TIMEOUT` (default 600 s), the outer cap
+that also covers `setup_file`/`teardown_file`. Files that load
+`helpers/assert` get `tests/helpers/bats_timeout.bash`, a shim for
+[bats-core #1206](https://github.com/bats-core/bats-core/issues/1206)
+that stops an ordinary failing test from waiting out the timeout.
+
 No git hook runs the suite automatically: the old `pre-push`
 `test-suite` hook was removed (Task 0.1). CI runs the full suite from a
 clean checkout; developers run it explicitly with the command above.
