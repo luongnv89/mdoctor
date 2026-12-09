@@ -96,6 +96,22 @@ setup() {
   [ "$rc" -eq 2 ]
 }
 
+@test "select_interactive_modules: 'all' skips reclaim, a number still picks it (#280)" {
+  out=$(printf 'all\n' | select_interactive_modules "$LIST" 2>"$BATS_TEST_TMPDIR/err")
+  [[ " $out " == *" worktrees "* ]]
+  [[ " $out " == *" dev_caches "* ]]
+  [[ " $out " != *" reclaim "* ]]
+  assert_contains "$BATS_TEST_TMPDIR/err" "'all' skips reclaim"
+  local i=1 m idx=""
+  for m in $LIST; do
+    [ "$m" = reclaim ] && idx="$i"
+    i=$((i + 1))
+  done
+  [ -n "$idx" ]
+  out=$(printf '%s\n' "$idx" | select_interactive_modules "$LIST" 2>/dev/null)
+  [ "$out" = reclaim ]
+}
+
 @test "run_single_cleanup_module dry-runs trash in a sandbox HOME" {
   run_single_cleanup_module "$LIST" trash false
 }
