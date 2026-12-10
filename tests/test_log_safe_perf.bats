@@ -13,7 +13,10 @@
 #   and op_recorded, nothing deleted.
 # - log() CPU cost stays within 2x of a log-shaped calibration loop
 #   (issue #272: CPU time, not wall clock, so a loaded runner does not
-#   fail it; the legacy echo|tee -a pipeline was ~70x).
+#   fail it; the legacy echo|tee -a pipeline reads 14-34x).
+# - _mdoctor_ts_now's CPU cost stays within 1.6x of a helper-shaped
+#   calibration (issue #275: a helper-only slowdown is diluted in the
+#   whole-log() ratio and slipped under the 2x limit on macOS).
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -164,31 +167,29 @@ teardown_file() {
   assert_contains "$OPLOGFILE" "DRY_RUN_REMOVE"
 }
 
-@test "log() CPU cost stays within 2x of a log-shaped calibration loop" {
-  # Measures CPU time (the `times` builtin: self + children, user + sys),
-  # not wall-clock time: a loaded host or slow CI runner stretches the wall
-  # clock but barely moves the CPU a fork-free loop burns (issue #272).
-  # log() is compared with _cal_log, a stand-in with log()'s shape and
-  # none of its code: a timestamp helper and a writer helper called from
-  # a wrapper, seed-delta arithmetic and tests, the line build, two
-  # printfs and one append; same process, best of five interleaved
-  # rounds. A bare printf+append loop is not a stable baseline: shell
-  # function calls cost far more relative to the append syscall on
-  # Linux than on macOS, so its unchanged-code ratio read ~1.7x on
-  # macOS but 3.0-4.05x on Linux and under kcov. Measured ratio
-  # (unchanged / 3x costlier log()): macOS bash 3.2 1.03-1.09 /
-  # 2.87-3.19; macOS bash 5.3 1.03-1.09 / 3.06-3.37; bash:3.2 image
-  # 1.18-1.24 / 3.56-3.64; ubuntu:24.04 bash 5.2 1.17-1.22 / 3.47-3.56;
-  # kcov 1.16-1.18 / 3.40-3.54. The 2x limit sits ~60% above the worst
-  # unchanged reading and ~30% below the lightest 3x regression; the
-  # legacy echo|tee -a pipeline reads far beyond it (its forks land in
-  # children time).
-  # Timed in a plain bash child: the bats DEBUG trap would bill its own
-  # per-statement overhead onto the measurement. LC_ALL=C: Bash 4+
-  # prints `times` with the locale's decimal point (0m0,451s).
-  local result best_cal best_log
+# _cpu_bench MODE — run the CPU benchmark in a plain bash child and set
+# BENCH_RATIO to the median of 7 rounds' real/calibration CPU ratio,
+# x100, and BENCH_CAL to the median round's calibration CPU
+# microseconds. MODE "log" times 1000 log() calls against _cal_log;
+# MODE "ts" times 3000 _mdoctor_ts_now calls against _cal_now.
+#
+# Measures CPU time (the `times` builtin: self + children, user + sys),
+# not wall-clock time: a loaded host or slow CI runner stretches the wall
+# clock but barely moves the CPU a fork-free loop burns (issue #272).
+# The calibration functions copy the shape of lib/logging.sh and none of
+# its code, so a regression there cannot cancel out of the ratio. They
+# must track that shape: when lib/logging.sh adds a step to log() or
+# the timestamp helpers (as #256's DST re-seed slot check did), mirror
+# it here or the unchanged ratio creeps toward the limit (issue #275).
+# Calibration and real loops alternate within one process. The child
+# is a plain bash: the bats DEBUG trap would bill its own per-statement
+# overhead onto the measurement. LC_ALL=C: Bash 4+ prints `times` with
+# the locale's decimal point (0m0,451s). No `case` in the heredoc: Bash
+# 3.2's $( ) parser ends the substitution at a bare `pattern)` arm.
+_cpu_bench() {
+  local result
   result="$(
-    LC_ALL=C LOGFILE="$LOGFILE" REPO="$ROOT_DIR" TIMES_FILE="$TMPHOME/times.out" bash <<'BENCH'
+    LC_ALL=C MODE="$1" LOGFILE="$LOGFILE" REPO="$ROOT_DIR" TIMES_FILE="$TMPHOME/times.out" bash <<'BENCH'
 source "$REPO/lib/logging.sh"
 # cpu_us VAR: CPU microseconds this shell and its children used so far.
 # `times >file` keeps it in this process — $(times) would time a subshell.
@@ -207,16 +208,34 @@ cpu_us() {
   done
   printf -v "$1" '%s' "$tot"
 }
-# _cal_log: the shape of log() without lib/logging.sh code, so a regression
-# in log() or its helpers cannot cancel out of the ratio.
+# The shape of _mdoctor_ts_epoch_now / _mdoctor_ts_now / log(): a seed
+# test, SECONDS-delta arithmetic, the backwards-clock and 15-minute
+# re-seed slot tests, the per-second format cache test, then the line
+# build, two printfs and one append through a writer helper.
 _cal_seed=1000000000
 _cal_seed_s=$SECONDS
+_cal_slot=$((_cal_seed / 900))
+_cal_epoch=""
 _cal_fmt_epoch=""
 _cal_fmt="2000-01-01 00:00:00"
-_cal_ts() {
+_cal_epoch_now() {
+  if [ -z "$_cal_seed" ]; then
+    return 1
+  fi
   local now=$((_cal_seed + SECONDS - _cal_seed_s))
-  [ "$now" -ge "$_cal_seed" ] || return 1
-  [ "$now" = "$_cal_fmt_epoch" ] || _cal_fmt_epoch=$now
+  if [ "$now" -lt "$_cal_seed" ]; then
+    return 1
+  elif [ $((now / 900)) -ne "$_cal_slot" ]; then
+    return 1
+  fi
+  _cal_epoch=$now
+  return 0
+}
+_cal_now() {
+  _cal_epoch_now || return 1
+  if [ "$_cal_epoch" != "$_cal_fmt_epoch" ]; then
+    _cal_fmt_epoch=$_cal_epoch
+  fi
   return 0
 }
 _cal_write() {
@@ -226,47 +245,98 @@ _cal_write() {
 }
 _cal_log() {
   local _ts line
-  if _cal_ts; then _ts="$_cal_fmt"; else _ts="?"; fi
+  if _cal_now; then _ts="$_cal_fmt"; else _ts="?"; fi
   line="[${_ts}] $*"
   printf '%s\n' "$line"
   _cal_write "$line"
 }
 timestamp >/dev/null # seed once, outside the timed loops
-n=1000
-best_cal=""
-best_log=""
+if [ "$MODE" = log ]; then n=1000; else n=3000; fi
+# Per-round ratio (x100) with its calibration time; the median of the
+# rounds is the verdict, so one round skewed by a burst of host noise
+# cannot decide it. A round with a non-positive delta cannot be a real
+# measurement and is dropped.
+rounds=""
 r=0
-while [ "$r" -lt 5 ]; do
+while [ "$r" -lt 7 ]; do
+  i=0
   cpu_us t0
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    _cal_log "bench $i" >/dev/null
-    i=$((i + 1))
-  done
-  cpu_us t1
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    log "bench $i" >/dev/null
-    i=$((i + 1))
-  done
+  if [ "$MODE" = log ]; then
+    while [ "$i" -lt "$n" ]; do
+      _cal_log "bench $i" >/dev/null
+      i=$((i + 1))
+    done
+    cpu_us t1
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      log "bench $i" >/dev/null
+      i=$((i + 1))
+    done
+  else
+    while [ "$i" -lt "$n" ]; do
+      _cal_now
+      i=$((i + 1))
+    done
+    cpu_us t1
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      _mdoctor_ts_now
+      i=$((i + 1))
+    done
+  fi
   cpu_us t2
   cal=$((t1 - t0))
-  lg=$((t2 - t1))
-  if [ -z "$best_cal" ] || [ "$cal" -lt "$best_cal" ]; then best_cal=$cal; fi
-  if [ -z "$best_log" ] || [ "$lg" -lt "$best_log" ]; then best_log=$lg; fi
+  real=$((t2 - t1))
+  if [ "$cal" -gt 0 ] && [ "$real" -gt 0 ]; then
+    rounds="$rounds$((real * 100 / cal)) $cal
+"
+  fi
   r=$((r + 1))
 done
-echo "$best_cal $best_log"
+# "<valid rounds> <median ratio x100> <median round's calibration us>"
+printf '%s' "$rounds" | sort -n | awk '{ r[NR] = $1; c[NR] = $2 }
+  END { if (NR == 0) { print "0 0 0"; exit }
+        m = int((NR + 1) / 2); print NR, r[m], c[m] }'
 BENCH
   )" || fail "timed run failed"
-  best_cal="${result% *}"
-  best_log="${result#* }"
-  case "$best_cal$best_log" in
-    '' | *[!0-9]*) fail "unparsable CPU times: '$result'" ;;
+  local valid
+  read -r valid BENCH_RATIO BENCH_CAL <<EOF
+$result
+EOF
+  case "$valid$BENCH_RATIO$BENCH_CAL" in
+    '' | *[!0-9]*) fail "unparsable bench result: '$result'" ;;
   esac
+  [ "$valid" -ge 4 ] || skip "too few usable rounds ($valid of 7)"
   # `times` reports milliseconds; a calibration loop under 5 ms would
   # make the ratio mostly rounding noise.
-  [ "$best_cal" -ge 5000 ] || skip "CPU clock too coarse (calibration ${best_cal}us)"
-  [ "$best_log" -lt $((best_cal * 2)) ] \
-    || fail "log() x1000 used ${best_log}us CPU vs calibration ${best_cal}us (limit 2x)"
+  [ "$BENCH_CAL" -ge 5000 ] || skip "CPU clock too coarse (calibration ${BENCH_CAL}us)"
+}
+
+@test "log() CPU cost stays within 2x of a log-shaped calibration loop" {
+  # Median ratio over 20 runs each (issue #275), unchanged / 3x costlier
+  # log(): macOS bash 3.2 0.93-1.10 / 2.88-3.12; macOS bash 5.3
+  # 0.97-1.06 / 2.81-3.10; bash:3.2 image 0.89-1.14 / 2.37-3.18;
+  # ubuntu:24.04 bash 5.2 0.88-1.29 / 2.52-3.13; macOS under 40 CPU
+  # hogs at nice 19 1.02-1.08 / 2.71-3.08; ubuntu:24.04 under the same
+  # load 0.94-1.29 / 2.69-3.80. The legacy echo|tee -a
+  # pipeline reads 14-34x (its forks land in children time). A doubled
+  # timestamp helper reads only 1.14-1.72 here: the next test owns it.
+  _cpu_bench log
+  [ "$BENCH_RATIO" -lt 200 ] \
+    || fail "log() x1000 ran at ${BENCH_RATIO}% of calibration CPU (${BENCH_CAL}us; limit 200%)"
+}
+
+@test "_mdoctor_ts_now CPU cost stays within 1.6x of a helper-shaped calibration loop" {
+  # Timing the helper alone keeps a helper-only slowdown from being
+  # diluted by log()'s line build and append (issue #275). Median ratio
+  # over 20 runs each, unchanged / helper called twice per call: macOS
+  # bash 3.2 1.04-1.10 / 2.05-2.15; macOS bash 5.3 1.06-1.17 / 2.12-2.23;
+  # bash:3.2 image 0.99-1.22 / 2.00-2.36; ubuntu:24.04 bash 5.2
+  # 1.01-1.16 / 1.89-2.34; macOS under 40 CPU hogs at nice 19 1.06-1.11
+  # / 2.06-2.16; ubuntu:24.04 under 40 CPU hogs at nice 19 0.84-1.30 /
+  # 1.81-2.78. 1.6x leaves ~23% above the worst unchanged reading and
+  # ~12% below the lightest doubled one.
+  _cpu_bench ts
+  [ "$BENCH_RATIO" -lt 160 ] \
+    || fail "_mdoctor_ts_now x3000 ran at ${BENCH_RATIO}% of calibration CPU (${BENCH_CAL}us; limit 160%)"
 }
