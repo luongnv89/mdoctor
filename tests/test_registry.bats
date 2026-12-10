@@ -28,6 +28,16 @@ setup() {
   [ "$count" -eq 0 ]
 }
 
+@test "modules never self-register: no register_module call under checks/ cleanups/ fixes/" {
+  # register_all_modules() in lib/registry.sh holds every registration.
+  hits=$(cd "$REPO_ROOT" && find checks cleanups fixes -type f -name '*.sh' | xargs grep -nE '^[[:space:]]*register_module[[:space:]]' || true)
+  if [ -n "$hits" ]; then
+    echo "Register in lib/registry.sh register_all_modules(), not in the module:" >&2
+    echo "$hits" >&2
+    return 1
+  fi
+}
+
 @test "dead metadata/platform helpers are gone (issue #91)" {
   # F-DEAD-003 / F-DEAD-006: unreferenced helpers were deleted, not kept.
   grep -n 'list_modules()' "${REPO_ROOT}/lib/metadata.sh" && return 1 || true
