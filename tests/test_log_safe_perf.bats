@@ -255,9 +255,9 @@ case "$MODE" in
   *) n=3000 ;;
 esac
 # Per-round ratio (x100) with its calibration time; the median of the
-# rounds is the verdict. A rare non-monotonic `times` reading on macOS
-# gives a non-positive delta: those rounds are dropped. A round skewed
-# but still positive stays in, and the median absorbs it.
+# rounds is the verdict, so one round skewed by a burst of host noise
+# cannot decide it. A round with a non-positive delta cannot be a real
+# measurement and is dropped.
 rounds=""
 r=0
 while [ "$r" -lt 7 ]; do
