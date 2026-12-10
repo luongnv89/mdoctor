@@ -1280,7 +1280,7 @@ update_from_branch() {
   new_short="$(git -C "$MDOCTOR_DIR" rev-parse --short HEAD 2>/dev/null || echo "$remote_short")"
 
   echo "Update complete: ${local_short} -> ${new_short}"
-  echo "Current version: $(${MDOCTOR_DIR}/mdoctor version 2>/dev/null || echo "mdoctor $(mdoctor_version_full)")"
+  echo "Current version: $("${MDOCTOR_DIR}"/mdoctor version 2>/dev/null || echo "mdoctor $(mdoctor_version_full)")"
 }
 
 ########################################
