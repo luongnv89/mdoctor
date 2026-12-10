@@ -13,7 +13,7 @@
 #   and op_recorded, nothing deleted.
 # - log() CPU cost stays within 2x of a log-shaped calibration loop
 #   (issue #272: CPU time, not wall clock, so a loaded runner does not
-#   fail it; the legacy echo|tee -a pipeline was ~70x).
+#   fail it; the legacy echo|tee -a pipeline reads 14-34x).
 # - _mdoctor_ts_now's CPU cost stays within 1.6x of a helper-shaped
 #   calibration (issue #275: a helper-only slowdown is diluted in the
 #   whole-log() ratio and slipped under the 2x limit on macOS).
@@ -168,10 +168,10 @@ teardown_file() {
 }
 
 # _cpu_bench MODE — run the CPU benchmark in a plain bash child and set
-# BENCH_RATIO to the median of 7 rounds' real/calibration CPU ratio, x100,
-# and BENCH_CAL to that round's calibration CPU microseconds. MODE "log" times 1000 log() calls
-# against _cal_log; MODE "ts" times 3000 _mdoctor_ts_now calls against
-# _cal_now.
+# BENCH_RATIO to the median of 7 rounds' real/calibration CPU ratio,
+# x100, and BENCH_CAL to the median round's calibration CPU
+# microseconds. MODE "log" times 1000 log() calls against _cal_log;
+# MODE "ts" times 3000 _mdoctor_ts_now calls against _cal_now.
 #
 # Measures CPU time (the `times` builtin: self + children, user + sys),
 # not wall-clock time: a loaded host or slow CI runner stretches the wall
@@ -181,9 +181,10 @@ teardown_file() {
 # must track that shape: when lib/logging.sh adds a step to log() or
 # the timestamp helpers (as #256's DST re-seed slot check did), mirror
 # it here or the unchanged ratio creeps toward the limit (issue #275).
-# Calibration and real loops alternate within one process. The child is a plain bash: the bats DEBUG trap would bill its
-# own per-statement overhead onto the measurement. LC_ALL=C: Bash 4+
-# prints `times` with the locale's decimal point (0m0,451s).
+# Calibration and real loops alternate within one process. The child
+# is a plain bash: the bats DEBUG trap would bill its own per-statement
+# overhead onto the measurement. LC_ALL=C: Bash 4+ prints `times` with
+# the locale's decimal point (0m0,451s).
 _cpu_bench() {
   local result
   result="$(
@@ -254,10 +255,9 @@ case "$MODE" in
   *) n=3000 ;;
 esac
 # Per-round ratio (x100) with its calibration time; the median of the
-# rounds is the verdict, so one round hit by a CPU-accounting glitch (a
-# rare non-monotonic `times` reading on macOS read as a negative or
-# tiny delta) cannot decide it. Rounds with a non-positive delta are
-# dropped.
+# rounds is the verdict. A rare non-monotonic `times` reading on macOS
+# gives a non-positive delta: those rounds are dropped. A round skewed
+# but still positive stays in, and the median absorbs it.
 rounds=""
 r=0
 while [ "$r" -lt 7 ]; do
@@ -319,7 +319,8 @@ EOF
   # log(): macOS bash 3.2 0.93-1.10 / 2.88-3.12; macOS bash 5.3
   # 0.97-1.06 / 2.81-3.10; bash:3.2 image 0.89-1.14 / 2.37-3.18;
   # ubuntu:24.04 bash 5.2 0.88-1.29 / 2.52-3.13; macOS under 40 CPU
-  # hogs at nice 19 1.02-1.08 / 2.71-3.08. The legacy echo|tee -a
+  # hogs at nice 19 1.02-1.08 / 2.71-3.08; ubuntu:24.04 under the same
+  # load 0.94-1.29 / 2.69-3.80. The legacy echo|tee -a
   # pipeline reads 14-34x (its forks land in children time). A doubled
   # timestamp helper reads only 1.14-1.72 here: the next test owns it.
   _cpu_bench log
@@ -334,8 +335,9 @@ EOF
   # bash 3.2 1.04-1.10 / 2.05-2.15; macOS bash 5.3 1.06-1.17 / 2.12-2.23;
   # bash:3.2 image 0.99-1.22 / 2.00-2.36; ubuntu:24.04 bash 5.2
   # 1.01-1.16 / 1.89-2.34; macOS under 40 CPU hogs at nice 19 1.06-1.11
-  # / 2.06-2.16. 1.6x leaves ~30% above the worst unchanged reading and
-  # ~15% below the lightest doubled one.
+  # / 2.06-2.16; ubuntu:24.04 under 40 CPU hogs at nice 19 0.84-1.30 /
+  # 1.81-2.78. 1.6x leaves ~23% above the worst unchanged reading and
+  # ~12% below the lightest doubled one.
   _cpu_bench ts
   [ "$BENCH_RATIO" -lt 160 ] \
     || fail "_mdoctor_ts_now x3000 ran at ${BENCH_RATIO}% of calibration CPU (${BENCH_CAL}us; limit 160%)"
