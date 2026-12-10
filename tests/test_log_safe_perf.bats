@@ -184,7 +184,8 @@ teardown_file() {
 # Calibration and real loops alternate within one process. The child
 # is a plain bash: the bats DEBUG trap would bill its own per-statement
 # overhead onto the measurement. LC_ALL=C: Bash 4+ prints `times` with
-# the locale's decimal point (0m0,451s).
+# the locale's decimal point (0m0,451s). No `case` in the heredoc: Bash
+# 3.2's $( ) parser ends the substitution at a bare `pattern)` arm.
 _cpu_bench() {
   local result
   result="$(
@@ -250,10 +251,7 @@ _cal_log() {
   _cal_write "$line"
 }
 timestamp >/dev/null # seed once, outside the timed loops
-case "$MODE" in
-  log) n=1000 ;;
-  *) n=3000 ;;
-esac
+if [ "$MODE" = log ]; then n=1000; else n=3000; fi
 # Per-round ratio (x100) with its calibration time; the median of the
 # rounds is the verdict, so one round skewed by a burst of host noise
 # cannot decide it. A round with a non-positive delta cannot be a real
