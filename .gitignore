@@ -41,3 +41,4 @@ test-results/
 /.idd/*
 !/.idd/triage.json
 !/.idd/analysis-*.json
+.idd/cache/
