@@ -6,14 +6,19 @@ on:
   pull_request:
     branches: [main]
 
-# Task 2.6: least privilege (no job writes to the API) and one active
-# run per ref (a second push cancels the first).
+# Task 2.6: least privilege (no job writes to the API). A new push to a
+# PR cancels its superseded run; push events have no PR number, fall back
+# to their unique run ID, and are never cancelled, so every main commit
+# keeps a complete CI result.
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+# Test lanes do not wait on Lint: public-repo jobs run free in parallel,
+# so Lint's ~70 s no longer sits ahead of the macOS critical path.
 
 # Task 5.2 (W4): actions/checkout is pinned to the v7.0.1 commit SHA on all
 # six refs. v5.0.0 set a minimum compatible runner version of v2.327.1;
@@ -31,6 +36,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: No self-hosted runners (Task 5.2 runner floor v2.327.1)
         # Every job uses a GitHub-hosted runner, so v5.0.0's minimum
@@ -46,12 +53,9 @@ jobs:
       - name: Install ShellCheck 0.11.0.1
         run: pipx install 'shellcheck-py==0.11.0.1'
 
-      - name: Run ShellCheck policy linter
-        run: ./scripts/lint_shell.sh
-
-      # The bash-syntax sweep lives in scripts/lint_shell.sh (Task 2.2:
-      # single discovery source) — invoke it, don't duplicate its find.
-      - name: Check bash syntax for all scripts
+      # One run covers ShellCheck and the bash -n syntax sweep (Task 2.2:
+      # scripts/lint_shell.sh is the single discovery source).
+      - name: Run ShellCheck policy linter and bash syntax sweep
         run: ./scripts/lint_shell.sh
 
       # Task 5.1 (W3): Bash 3.2 floor policy check. Also runs inside
@@ -68,18 +72,66 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The PR-diff run needs the base SHA in the object store;
+          # blobless keeps every commit and tree, contents on demand.
+          fetch-depth: 0
+          filter: blob:none
 
-      # Task 2.8: the hooks run in CI on every file. Executable bits come
-      # from git, never from chmod steps (removed) — a missing +x fails
+      # Task 2.8: the hooks run in CI (PR diff on pull requests, every file
+      # on main). Executable bits come from git, never from chmod steps
+      # (removed) — a missing +x fails
       # the check-shebang-scripts-are-executable hook loudly.
       # Task 5.3 (W5): pre-commit-hooks v6.0.0 requires Python >= 3.9.
       - name: Assert Python >= 3.9 (Task 5.3 hook floor)
         run: python3 -c 'import sys; assert sys.version_info >= (3,9)'
 
-      - name: Run pre-commit on all files
+      # pre-commit in its own venv: the base-hook gate imports yaml from it.
+      - name: Install pre-commit
+        id: pc
         run: |
-          pipx install pre-commit
+          python3 -m venv "$RUNNER_TEMP/pc"
+          "$RUNNER_TEMP/pc/bin/pip" install --quiet pre-commit
+          echo "$RUNNER_TEMP/pc/bin" >> "$GITHUB_PATH"
+          echo "py=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+          # ImageOS/ImageVersion are runner env vars, not in the env context.
+          echo "img=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # Saved by main's push runs, so every PR restores it.
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ steps.pc.outputs.img }}-py${{ steps.pc.outputs.py }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      # A PR must not loosen the rules that judge it: when it changes hook
+      # config, a workflow or a hook script, run the base branch's hooks
+      # over the PR diff first, before any hook the PR controls runs.
+      - name: Re-run the base branch's hooks if the PR changes them
+        if: github.event_name == 'pull_request'
+        run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          base="${{ github.event.pull_request.base.sha }}"
+          gate="$RUNNER_TEMP/base-hook-gate.py"
+          git show "$base:scripts/base-hook-gate.py" > "$gate" 2>/dev/null || cp scripts/base-hook-gate.py "$gate"
+          "$RUNNER_TEMP/pc/bin/python" "$gate" --base "$base" pre-commit pre-push
+
+      # Bypass guard: both stages over the PR diff.
+      - name: Run both hook stages over the PR diff
+        if: github.event_name == 'pull_request'
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          for stage in pre-commit pre-push; do
+            pre-commit run --show-diff-on-failure --hook-stage "$stage" --from-ref "$base" --to-ref HEAD
+          done
+
+      # main: every file, both stages (also seeds the cache above).
+      - name: Run both hook stages on all files
+        if: github.event_name != 'pull_request'
+        run: |
           pre-commit run --all-files --show-diff-on-failure
+          pre-commit run --all-files --show-diff-on-failure --hook-stage pre-push
 
   test:
     name: Test (macOS, shard ${{ matrix.shard }}/${{ strategy.job-total }})
@@ -92,9 +144,8 @@ jobs:
     # GUIDEBOOK command. `tests/run.sh --shard I/N` splits the sorted file
     # list round-robin, so each leg runs half the suite and files added
     # later distribute themselves. 30/25 covers ~half the ~21 min harness
-    # plus the shard-1 smoke steps; raise only after measuring.
+    # plus the shard-2 smoke steps; raise only after measuring.
     timeout-minutes: 30
-    needs: lint
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +153,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Task 6.2: tests/run.sh wraps each .bats file in a timeout watchdog;
       # macOS runners ship no GNU timeout. Expose ONLY gtimeout as `timeout`
@@ -118,41 +171,44 @@ jobs:
         timeout-minutes: 25
         run: ./tests/run.sh --shard "${{ matrix.shard }}/${{ strategy.job-total }}"
 
-      # Smoke steps run once, on the first shard — they exercise the real
+      # Smoke steps run once, on the last shard — they exercise the real
       # CLI on the real macOS host; duplicating them on every shard would
-      # only re-pay the same real-probe costs.
+      # only re-pay the same real-probe costs. Shard 2's harness is the
+      # shorter one (median 667 s vs 997 s), so the ~210 s of smoke steps
+      # there balances the two legs.
       - name: mdoctor help
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor help
 
       - name: mdoctor version
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor version
 
       - name: mdoctor info
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor info
 
       - name: mdoctor check (full health audit)
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor check
 
       - name: mdoctor clean (dry-run)
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor clean
 
       - name: mdoctor check single module
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: ./mdoctor check -m network
 
   test-linux:
     name: Test (Linux/Ubuntu)
     runs-on: ubuntu-24.04 # Task 2.4: pinned image
     timeout-minutes: 15
-    needs: lint
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Record pre-suite host state (Task 1.7)
         run: |
@@ -245,7 +301,6 @@ jobs:
     name: Test (Bash 3.2 compat)
     runs-on: ubuntu-24.04 # Task 2.4: pinned image
     timeout-minutes: 15
-    needs: lint
     container:
       image: bash@sha256:3a13e5da38baa575985778cd09ce8ac736d4b4dafc91a430e71271f6e5311b89 # bash:3.2
 
@@ -254,6 +309,8 @@ jobs:
         run: apk add --no-cache git nodejs
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Issue #73: the Bash 3.2 job asserts on output rather than exit
       # status alone — the e2e lane must report its explicit capability
@@ -285,7 +342,6 @@ jobs:
     name: Coverage (kcov)
     runs-on: ubuntu-24.04 # Task 2.4: pinned image
     timeout-minutes: 30
-    needs: lint
     env:
       # M3 coverage ratchet (Task 6.1): the first kcov baseline measured
       # 60.87% on 2026-09-08 (2483/4079 lines across 42 product files,
@@ -295,19 +351,44 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Build kcov v43 from source (pinned)
+      # The built kcov is cached (keyed on runner image + kcov SHA) and saved
+      # by main's push runs; the apt step still runs on a hit because it
+      # also provides kcov's runtime libraries.
+      # ImageOS/ImageVersion are runner env vars, not in the env context.
+      - name: Read runner image version
+        id: img
+        run: echo "v=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache kcov v43 build
+        id: kcov-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.kcov
+          key: kcov-${{ runner.os }}-${{ steps.img.outputs.v }}-a39874f938ce13f7a65f253120d1ec946b349ffe
+
+      - name: Install kcov build and runtime dependencies
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             binutils-dev build-essential cmake libssl-dev \
             libcurl4-openssl-dev libelf-dev zlib1g-dev libdw-dev libiberty-dev
+
+      - name: Build kcov v43 from source (pinned)
+        if: steps.kcov-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
           git clone --filter=blob:none https://github.com/SimonKagstrom/kcov.git /tmp/kcov-src
           git -C /tmp/kcov-src checkout a39874f938ce13f7a65f253120d1ec946b349ffe # v43
           cmake -S /tmp/kcov-src -B /tmp/kcov-build -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/kcov-build -j"$(nproc)"
-          sudo cmake --install /tmp/kcov-build
+          cmake --install /tmp/kcov-build --prefix "$HOME/.kcov"
+
+      - name: Put kcov on PATH
+        run: echo "$HOME/.kcov/bin" >> "$GITHUB_PATH"
 
       - name: Run test suite under kcov
         run: |
@@ -334,7 +415,7 @@ jobs:
             echo "## Coverage (Task 6.1 — M3 baseline)"
             echo ""
             echo "Suite run under \`kcov\` on the Linux lane: **${pct}%** covered"
-            echo "("${covered}"/"${total}" lines, report: \`${report}\`)."
+            echo "(${covered}/${total} lines, report: \`${report}\`)."
             echo ""
             echo "Ratchet floor: **${COVERAGE_MIN}%** (\`COVERAGE_MIN\`, just below the recorded baseline)."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -372,6 +453,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # Task 4.1: the stable-channel installer resolves the newest
           # vX.Y.Z tag at the remote — tags must be present or the
           # sanity install fails with "No release tags found".
@@ -404,10 +486,11 @@ jobs:
     name: Installer (curl-pipe)
     runs-on: ubuntu-24.04 # Task 2.4: pinned image
     timeout-minutes: 10
-    needs: lint
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install git-daemon (remote-clone transport for the installer tests)
         # tests/test_installer_remote.bats skips when git-daemon is absent;
@@ -427,7 +510,7 @@ jobs:
           python3 -m http.server 18771 --bind 127.0.0.1 >/tmp/mdoctor-httpd.log 2>&1 &
           HTTPD_PID=$!
           trap 'kill "$HTTPD_PID" 2>/dev/null || true' EXIT
-          for i in $(seq 1 50); do
+          for _ in $(seq 1 50); do
             if curl -fsSL http://127.0.0.1:18771/install.sh -o /dev/null; then
               break
             fi

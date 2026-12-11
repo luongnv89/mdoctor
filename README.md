@@ -452,10 +452,11 @@ mdoctor/
 │   ├── timemachine.sh   # Time Machine repair (macOS)
 │   ├── apt.sh           # Fix APT packages (Debian Linux)
 │   └── pacman.sh        # Fix pacman packages (Arch Linux)
-├── scripts/             # Repo scripts (3 files)
+├── scripts/             # Repo scripts (4 files)
 │   ├── lint_shell.sh    # Shared ShellCheck policy entrypoint (local + CI)
 │   ├── check_bash32.sh  # Bash 3.2 banned-construct scanner
-│   └── check_version.sh # Version consistency check
+│   ├── check_version.sh # Version consistency check
+│   └── base-hook-gate.py # CI: re-runs the base branch's hooks when a PR changes them
 ├── tests/
 │   ├── run.sh            # bats-core delegation, filter, JUnit, per-test timeout, per-file watchdog
 │   ├── helpers/          # assert.bash, bats_timeout.bash, fixture.bash, fixes_lane.bash, PATH stubs (bin/, bin-macos/)

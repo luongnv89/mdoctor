@@ -11,8 +11,14 @@ is the default for every destructive path; every deletion routes through
 
 ## Commands
 
-Canonical build / test / lint commands live in `CLAUDE.md` (and the
-rationale in `docs/AGENT_ENVIRONMENT.md`) — use those, not this file.
+- Test all: `./tests/run.sh` (every file must pass)
+- Test one: `./tests/run.sh tests/test_<name>.bats`
+- Lint: `./scripts/lint_shell.sh` (ShellCheck, the `bash -n` sweep and
+  `./scripts/check_bash32.sh`). ShellCheck is not vendored:
+  `brew install shellcheck` (macOS), `sudo apt install -y shellcheck` (Debian/Ubuntu)
+- Hooks, once per checkout: `pre-commit install && pre-commit install --hook-type pre-push`
+- After editing `.github/workflows/`: `actionlint .github/workflows/*.yml`
+  and `zizmor --offline .github/workflows` (the Code analysis CI job)
 
 ## Layout
 
@@ -24,6 +30,11 @@ rationale in `docs/AGENT_ENVIRONMENT.md`) — use those, not this file.
 
 ## Conventions
 
+- **Bash 3.2 floor:** target Bash is 3.2 (macOS system Bash; policy in
+  `docs/DEVELOPMENT.md`). `./scripts/check_bash32.sh` enforces it; it
+  does not catch `globstar` (`**`) or newer `read` options, so avoid those too.
+- `.github/zizmor.yml` ignores findings by `<file>:<line>`; when an edit
+  moves an ignored line, update its entry or the Code analysis job fails.
 - **Platform branching:** every platform-specific code path gates on
   `lib/platform.sh` predicates — `is_macos`, `is_linux`, `is_debian`
   (Debian-family only). Never assume a macOS-only binary exists on Linux
@@ -38,6 +49,7 @@ rationale in `docs/AGENT_ENVIRONMENT.md`) — use those, not this file.
 
 - Never push to `main` except through a reviewed PR.
 - Never create or read a `.env` file — env vars only.
+- Never bypass hooks (`--no-verify`); a failing hook is a finding to fix.
 
 ## Done when
 
@@ -46,7 +58,7 @@ the `bash -n` sweep); `git status` shows only intended files.
 
 ## Read when needed
 
-- Commands/quirks → `CLAUDE.md`, `docs/AGENT_ENVIRONMENT.md`
+- Commands/quirks → `docs/AGENT_ENVIRONMENT.md`
 - Test/CI lanes → `docs/DEVELOPMENT.md`
 - Safety model → `docs/SAFETY.md`
 - Contributing flow → `CONTRIBUTING.md`

@@ -1,0 +1,7 @@
+# zizmor accepted findings (code-analysis-setup B2). Entries are
+# <workflow file>:<line>, so re-check them when the workflow changes.
+rules:
+  template-injection:
+    ignore:
+      # matrix.shard is a fixed matrix value (1, 2), not attacker input.
+      - ci.yml:170
