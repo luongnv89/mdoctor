@@ -95,13 +95,15 @@ jobs:
           "$RUNNER_TEMP/pc/bin/pip" install --quiet pre-commit
           echo "$RUNNER_TEMP/pc/bin" >> "$GITHUB_PATH"
           echo "py=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+          # ImageOS/ImageVersion are runner env vars, not in the env context.
+          echo "img=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
 
       # Saved by main's push runs, so every PR restores it.
       - name: Cache pre-commit environments
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ env.ImageVersion }}-py${{ steps.pc.outputs.py }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: pre-commit-${{ runner.os }}-${{ steps.pc.outputs.img }}-py${{ steps.pc.outputs.py }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       # A PR must not loosen the rules that judge it: when it changes hook
       # config, a workflow or a hook script, run the base branch's hooks
@@ -355,12 +357,17 @@ jobs:
       # The built kcov is cached (keyed on runner image + kcov SHA) and saved
       # by main's push runs; the apt step still runs on a hit because it
       # also provides kcov's runtime libraries.
+      # ImageOS/ImageVersion are runner env vars, not in the env context.
+      - name: Read runner image version
+        id: img
+        run: echo "v=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
       - name: Cache kcov v43 build
         id: kcov-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.kcov
-          key: kcov-${{ runner.os }}-${{ env.ImageVersion }}-a39874f938ce13f7a65f253120d1ec946b349ffe
+          key: kcov-${{ runner.os }}-${{ steps.img.outputs.v }}-a39874f938ce13f7a65f253120d1ec946b349ffe
 
       - name: Install kcov build and runtime dependencies
         run: |

@@ -4,4 +4,4 @@ rules:
   template-injection:
     ignore:
       # matrix.shard is a fixed matrix value (1, 2), not attacker input.
-      - ci.yml:168
+      - ci.yml:170
