@@ -13,6 +13,10 @@ exclude: '^(\.claude/|\.codex/|\.opencode/|openspec/)'
 # check-shebang-scripts-are-executable, detect-private-key) still exist in
 # v6.0.0 — none was among v6's removals — so no hook silently stops running.
 
+# Every hook runs at commit time only; without this, hooks with no
+# `stages:` also re-run on every push (the pre-push hook is installed).
+default_stages: [pre-commit]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
