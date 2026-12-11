@@ -57,6 +57,12 @@ shellcheck -S warning "${files[@]}"
 
 echo "ShellCheck lint passed."
 
+# Quote every expansion: SC2086 is info severity, so the -S warning pass
+# above never reports it. One extra pass includes exactly that rule.
+echo "ShellCheck SC2086 (unquoted expansion) lint on ${#files[@]} files"
+shellcheck -S info -i SC2086 "${files[@]}"
+echo "ShellCheck SC2086 lint passed."
+
 # Task 5.1 (W3): Bash 3.2 floor policy check over the same file list
 # (single discovery source — pass the list, don't re-discover). Absolute
 # paths when a lint-root override is active (check_bash32.sh re-roots
