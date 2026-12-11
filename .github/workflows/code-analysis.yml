@@ -1,0 +1,83 @@
+name: Code analysis
+
+# Static analysis added by code-analysis-setup: secret scan over full
+# history, GitHub Actions workflow security, and Semgrep CE on new code.
+# Every tool is pinned; nothing here needs an account or a paid service.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its superseded run; push runs are never cancelled.
+concurrency:
+  group: code-analysis-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    # The pre-commit gitleaks hook scans the staged diff only, so it checks
+    # nothing in CI; this job scans every commit a checkout holds.
+    name: Secrets (gitleaks history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Same version as the pre-commit hook (v8.30.1); checksum from the
+      # release's gitleaks_8.30.1_checksums.txt.
+      - name: Install gitleaks 8.30.1 (checksum-verified)
+        run: |
+          set -euo pipefail
+          v=8.30.1
+          curl -fsSLo "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${v}/gitleaks_${v}_linux_x64.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan full history (redacted)
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose .'
+
+  zizmor:
+    name: Workflow security (zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor 1.33.1
+        run: pipx install 'zizmor==1.33.1'
+
+      # Reads .github/zizmor.yml when present (accepted findings).
+      - name: Audit workflows
+        run: zizmor --offline --format github .github/workflows
+
+  semgrep:
+    # Pull requests only: --baseline-commit reports findings the PR adds.
+    # A push to main has no base to compare with. Registry rules (r/bash)
+    # are under the Semgrep Rules License, not OSI open source.
+    name: SAST (Semgrep CE, new findings)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Semgrep CE 1.186.0
+        run: pipx install 'semgrep==1.186.0'
+
+      - name: Scan the PR for new findings
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: semgrep scan --config r/bash --metrics=off --error --baseline-commit "$BASE_SHA"
