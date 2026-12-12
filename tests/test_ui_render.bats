@@ -182,3 +182,28 @@ _run_mode() {
   [[ "$out" == "Error: Unknown option: --frob"* ]] || fail "plain error: $out"
   [[ "$out" == *"hint: run 'mdoctor help'"* ]] || fail "hint: $out"
 }
+
+@test "table cells are never glob-expanded against files in the cwd" {
+  local d out
+  d="$(mktemp -d)"
+  ( cd "$d" && touch 0 1 2 m S A F E L O W M D )
+  ui_set_mode true ansi unicode 120
+  out="$(cd "$d" && _sample_table && ui_table "modules" "3 modules")"
+  rm -rf "$d"
+  out="$(printf '%s\n' "$out" | _strip)"
+  [[ "$out" == *"[SAFE]"* ]] || fail "risk badge replaced by a file name: $out"
+  [[ "$out" == *"[MED]"* ]] || fail "risk badge replaced by a file name: $out"
+  [[ "$out" == *"Battery health"* ]] || fail "description cell shifted: $out"
+  case $- in *f*) fail "ui_table left noglob on" ;; esac
+}
+
+@test "mdoctor list (FORCE_COLOR) keeps its cells in a dir of one-letter files" {
+  local d out
+  d="$(mktemp -d)"
+  ( cd "$d" && touch 0 1 2 m L O W S A F E )
+  out="$(cd "$d" && FORCE_COLOR=1 COLUMNS=160 "$ROOT_DIR/mdoctor" list 2>&1 | _strip)"
+  rm -rf "$d"
+  [[ "$out" == *"SAFE"* ]] || fail "risk badge lost: $out"
+  printf '%s\n' "$out" | grep -qE '(^|[^A-Za-z])0 +1 +2([^0-9]|$)' && fail "cells replaced by file names: $out"
+  return 0
+}

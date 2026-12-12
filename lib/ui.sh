@@ -725,10 +725,15 @@ _UI_TH=() _UI_TP=() _UI_TA=() _UI_TROWS=()
 _UI_THINT=""
 UI_US=$'\037'
 
+# Splits on US only: noglob is on for the split, so a styled cell such as
+# "[SAFE]" is never matched against file names in the cwd.
 _ui_row_cells() {
-  local IFS="$UI_US"
+  local IFS="$UI_US" _noglob=false
+  case $- in *f*) _noglob=true ;; esac
+  set -f
   # shellcheck disable=SC2206
   _UI_CELLS=($1)
+  is_truthy "$_noglob" || set +f
 }
 
 ui_table() {
