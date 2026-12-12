@@ -615,6 +615,22 @@ cmd_clean_check_module() {
   return 1
 }
 
+# cmd_clean_check_flags FORCE DRY_RUN_SEEN INTERACTIVE MODULE — reject
+# contradictory flags before anything runs: --dry-run with --force in
+# either order (issue #288; it used to resolve last-wins) and --module
+# with --interactive.
+cmd_clean_check_flags() {
+  if is_truthy "$1" && is_truthy "$2"; then
+    error "Use either --dry-run or --force, not both."
+    return 1
+  fi
+  if is_truthy "$3" && [ -n "$4" ]; then
+    error "Use either --module or --interactive, not both."
+    return 1
+  fi
+  return 0
+}
+
 cmd_clean() {
   local force=false module="" interactive=false saw_dry_run=false
 
@@ -638,10 +654,7 @@ cmd_clean() {
           return 1
         fi
         # Issue #288: a second -m used to silently replace the first.
-        if [ -n "$module" ]; then
-          error "-m/--module given more than once; run one module per command or use -i."
-          return 1
-        fi
+        [ -z "$module" ] || { error "-m/--module given more than once; run one module per command or use -i."; return 1; }
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
@@ -651,11 +664,7 @@ cmd_clean() {
     esac
   done
 
-  if is_truthy "$force" && is_truthy "$saw_dry_run"; then
-    error "Use either --dry-run or --force, not both."
-    return 1
-  fi
-
+  cmd_clean_check_flags "$force" "$saw_dry_run" "$interactive" "$module" || return 1
   mdoctor_validate_days_env || return 2
 
   version_line
@@ -663,17 +672,12 @@ cmd_clean() {
   local cleanup_list
   cleanup_list="$(registry_names cleanup)"
 
-  if is_truthy "$interactive" && [ -n "$module" ]; then
-    error "Use either --module or --interactive, not both."
-    return 1
-  fi
   if [ -n "$module" ]; then
     cmd_clean_check_module "$cleanup_list" "$module" || return 1
-    local _module_rc=0
-    run_single_cleanup_module "$cleanup_list" "$module" "$force" || _module_rc=$?
-    # Issue #288: a declined confirmation is a cancel — exit 0.
-    [ "$_module_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] && return 0
-    return "$_module_rc"
+    # Issue #288: a declined confirmation (MDOCTOR_RC_CANCELLED) exits 0.
+    run_single_cleanup_module "$cleanup_list" "$module" "$force" ||
+      { local _rc=$?; [ "$_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] || return "$_rc"; }
+    return 0
   fi
   if is_truthy "$interactive"; then
     run_interactive_cleanup "$cleanup_list" "$force"
