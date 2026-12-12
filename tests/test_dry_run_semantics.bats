@@ -90,13 +90,15 @@ teardown_file() {
   # relabel — it never deletes, so the read-only badge is the honest one.
   # (dev module retired into dev_caches, issue #89.)
   ./mdoctor list >"$TMPHOME/list.out" 2>&1
+  # Piped: type<TAB>name<TAB>risk<TAB>category<TAB>description.
+  _risk_of() { awk -F'\t' -v m="$1" '$1 == "cleanup" && $2 == m {print $3}' "$TMPHOME/list.out"; }
   for m in trash logs dev_caches; do
-    grep -q "$m.*\[MED\]" "$TMPHOME/list.out" || fail "Expected $m at [MED] in mdoctor list"
+    [ "$(_risk_of "$m")" = MED ] || fail "Expected $m at MED in mdoctor list"
   done
   for m in caches browser; do
-    grep -q "$m.*\[LOW\]" "$TMPHOME/list.out" || fail "Expected $m at [LOW] in mdoctor list"
+    [ "$(_risk_of "$m")" = LOW ] || fail "Expected $m at LOW in mdoctor list"
   done
-  grep -q "downloads.*\[SAFE\]" "$TMPHOME/list.out" || fail "Expected downloads at [SAFE] in mdoctor list"
+  [ "$(_risk_of downloads)" = SAFE ] || fail "Expected downloads at SAFE in mdoctor list"
 }
 
 @test "central dry-run predicate normalizes truthy spellings" {

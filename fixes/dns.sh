@@ -21,17 +21,17 @@ fix_dns() {
   local step_rc=0
 
   if is_macos; then
-    echo "Flushing macOS DNS cache..."
+    say "Flushing macOS DNS cache..."
     run_cmd_args sudo dscacheutil -flushcache 2>/dev/null || step_rc=$?
     run_cmd_args sudo killall -HUP mDNSResponder 2>/dev/null || step_rc=$?
   else
-    echo "Flushing Linux DNS cache..."
+    say "Flushing Linux DNS cache..."
     if command -v resolvectl >/dev/null 2>&1; then
       run_cmd_args sudo resolvectl flush-caches 2>/dev/null || step_rc=$?
     elif command -v systemd-resolve >/dev/null 2>&1; then
       run_cmd_args sudo systemd-resolve --flush-caches 2>/dev/null || step_rc=$?
     else
-      echo "No systemd-resolved found. If using nscd: sudo systemctl restart nscd"
+      say "No systemd-resolved found. If using nscd: sudo systemctl restart nscd"
       # Honest failure (issue #111): nothing ran, so nothing was flushed —
       # the success line below must only follow a real flush command.
       # Only an actual apply (force) may fail here: a dry run performs no

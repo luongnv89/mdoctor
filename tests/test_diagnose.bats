@@ -68,9 +68,9 @@ teardown_file() {
 
 @test "list command includes diagnose module" {
   ./mdoctor list >"$TEST_TMP/list_output.txt" 2>&1
-  assert_contains "$TEST_TMP/list_output.txt" "Diagnose Modules"
-  assert_contains "$TEST_TMP/list_output.txt" "diagnose"
-  assert_contains "$TEST_TMP/list_output.txt" "performance"
+  # Piped: type<TAB>name<TAB>risk<TAB>category<TAB>description.
+  awk -F'\t' '$1 == "diagnose" && $2 == "diagnose" && $5 ~ /performance/' "$TEST_TMP/list_output.txt" | grep -q . \
+    || fail "no diagnose performance record in mdoctor list"
 }
 
 @test "diagnose runs non-destructively and outputs all sections" {

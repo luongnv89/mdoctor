@@ -214,8 +214,105 @@ log() {
   line="[${_ts}] $*"
   # Plain append replaces echo|tee -a (issue #99): two builtins, one
   # open/append/close, zero forks — stdout copy first, like tee.
-  printf '%s\n' "$line"
+  if [ -n "$_LOG_VIEW" ]; then
+    _log_view_emit "$*" "$line"
+  else
+    printf '%s\n' "$line"
+  fi
   _logfile_write "$line"
+}
+
+########################################
+# STYLED LOG VIEW (clean / fix)
+########################################
+# Off by default: log() prints the historical "[ts] msg" line. An engine
+# that owns a styled run calls log_view_begin; on a styled terminal the
+# console copy of every log line is then condensed — the timestamp
+# dropped, the [DRY RUN]/[SAFE][...] tags turned into a status glyph and
+# a few words ("→ would run: …") — while LOGFILE keeps the full line.
+# MDOCTOR_VERBOSE=true keeps the full timestamped lines (wrapped, dim).
+# Pure Bash, no forks: this sits on the per-line path.
+
+# Kept across a re-source (fix modules source this file again mid-run).
+_LOG_VIEW="${_LOG_VIEW:-}"
+# Changes shown as "→ would …"/"removed" (the clean view's per-module
+# counts read the deltas).
+LOG_VIEW_ACTIONS="${LOG_VIEW_ACTIONS:-0}"
+
+# log_to_file MSG — the "[ts] msg" line to LOGFILE only (the styled views
+# show the same fact in a box; the audit copy keeps the line).
+log_to_file() {
+  local _ts
+  _mdoctor_ts _ts
+  _logfile_write "[${_ts}] $*"
+}
+
+# log_view_begin — choose the console view for this process. Never fails.
+log_view_begin() {
+  _LOG_VIEW=""
+  is_truthy "${UI_STYLED:-false}" || return 0
+  declare -f _status_line >/dev/null 2>&1 || return 0
+  if is_truthy "${MDOCTOR_VERBOSE:-false}"; then
+    _LOG_VIEW=verbose
+  else
+    _LOG_VIEW=condensed
+  fi
+  return 0
+}
+
+# _log_view_arrow TEXT — one "→ text" line in the dim role.
+_log_view_arrow() {
+  LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS + 1))
+  _status_line "${UI_C_DIM}${UI_G_ARROW}${UI_C_RESET}" "$1"
+}
+
+# _log_view_emit MSG LINE — the console form of one log line.
+_log_view_emit() {
+  local msg="$1" rest
+  if [ "$_LOG_VIEW" = verbose ]; then
+    ui_sanitize "${2//$'\n'/ }"
+    ui_wrap $(( UI_WIDTH - 2 )) "$_UI_S"
+    local l
+    for l in "${_UI_WRAP[@]}"; do
+      _status_emit "  ${UI_C_DIM}${l}${UI_C_RESET}"
+    done
+    return 0
+  fi
+  case "$msg" in
+    "[DRY RUN][SAFE_REMOVE] "*) _log_view_arrow "would remove: ${msg#*\] }" ;;
+    "[DRY RUN] "*)  _log_view_arrow "would run: ${msg#\[DRY RUN\] }" ;;
+    "[RUN] "*)      _log_view_arrow "run: ${msg#\[RUN\] }" ;;
+    "[SAFE][REMOVED] "*)
+      LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS + 1))
+      _status_line "$CHECK" "removed: ${msg#*\] }"
+      ;;
+    "[SAFE][SKIP:WHITELIST] "*)
+      _status_line "$INFO" "kept (whitelisted): ${msg#*\] }"
+      ;;
+    "[SAFE][HINT:"*)
+      rest="${msg#\[SAFE\]\[HINT:*\] }"
+      _status_line " " "hint: ${rest}"
+      ;;
+    "[SAFE][ERROR:"*)
+      rest="${msg#\[SAFE\]\[ERROR:*\]\[code=*\] }"
+      # A dry run deletes nothing: a policy block is a preview, not a
+      # failure (the same rule safety_record_failure applies).
+      local _dry_rc=0
+      is_dry_run || _dry_rc=$?
+      if [ "$_dry_rc" -eq 1 ]; then
+        _status_line "$CROSS" "$rest"
+      else
+        _status_line "$WARN" "$rest"
+      fi
+      ;;
+    "[ERROR] "*)
+      _status_line "$CROSS" "${msg#\[ERROR\] }"
+      ;;
+    "[SAFE]["*"] "*) _status_line "$INFO" "${msg#\[SAFE\]\[*\] }" ;;
+    "[SAFE] "*)      _status_line "$INFO" "${msg#\[SAFE\] }" ;;
+    *)               _status_line "$INFO" "$msg" ;;
+  esac
+  return 0
 }
 
 # _logfile_write LINE — append LINE to ${LOGFILE:-/tmp/cleanup.log}.
@@ -507,6 +604,21 @@ run_cmd_args() {
 }
 
 header() {
+  if [ -n "$_LOG_VIEW" ]; then
+    # Styled: inside a cleanup step the step rule already names the
+    # work, so the header becomes a dim detail line; on its own (fix
+    # targets) it opens a section rule. LOGFILE keeps the full line.
+    local _ts
+    _mdoctor_ts _ts
+    if [ "$_LOG_VIEW" = verbose ] || [ "${STEP_CURRENT:-0}" -gt 0 ] 2>/dev/null; then
+      _log_view_emit "$*" "[${_ts}] ========== $* =========="
+    else
+      ui_emit ""
+      ui_rule "$*"
+    fi
+    _logfile_write "[${_ts}] ========== $* =========="
+    return 0
+  fi
   echo
   log "========== $* =========="
 }

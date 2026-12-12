@@ -108,6 +108,30 @@ Predicates (`is_macos`, `is_linux`, `is_debian`, `is_arch`, `is_omarchy`) gate p
 4. Read-only sections report CPU, memory, disk I/O, swap, zombies, FD limits and open connections, then a cross-check correlation
 5. The Diagnosis Summary prints prioritized remedies (critical first) — it never executes them
 
+## Terminal Output
+
+`lib/ui.sh` decides once per process (`ui_init`, called from
+`mdoctor_term_init`) whether stdout is styled, the color tier, the glyph
+set (Unicode under a UTF-8 locale, else ASCII) and the width, and
+separately whether stderr is styled (for `ui_error`). `--json`,
+`TERM=dumb` and a non-tty without `FORCE_COLOR` give plain output;
+`NO_COLOR`/`MDOCTOR_NO_COLOR`/`--no-color` drop color but keep the
+layout. Commands read `UI_STYLED` and never test the terminal themselves.
+
+- Plain output is the historical line report (tab-separated records for
+  `list` and `history`), identical at any width.
+- Styled renderers: `lib/check_view.sh` (check/diagnose), `lib/clean_view.sh`
+  (clean/fix mode box, per-module counts, summary box), `lib/help.sh`
+  `help_render`, and inline renderers in `mdoctor` (info, list) and
+  `lib/history.sh`, `lib/benchmark.sh`.
+- Cleanup and fix log lines: `log()` (`lib/logging.sh`) prints
+  `[timestamp] message` unless an engine called `log_view_begin` on a
+  styled terminal; then the console copy is condensed (`→ would run: …`)
+  or, with `MDOCTOR_VERBOSE=true` (`clean --verbose`), kept in full. The
+  log file always receives the full line.
+- User text (paths, command output, history fields) passes through
+  `ui_sanitize` before it is drawn, so it cannot inject escape codes.
+
 ## Safety Model (summary)
 
 - Dry-run by default

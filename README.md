@@ -79,6 +79,23 @@ command's heading and in `mdoctor <command> --help`):
 |--------|-------------|-------------|
 | `--debug` | `check`, `clean`, `fix`, `diagnose`, `update` | Enable structured debug diagnostics — sets `MDOCTOR_DEBUG=true` for the run |
 | `-h`, `--help` | `check`, `clean`, `fix`, `diagnose`, `update` | Print that command's usage |
+| `--no-color` | every command | Disable colored output for this run (same as `NO_COLOR=1`) |
+
+#### Terminal output
+
+On a terminal, mdoctor draws boxes, tables, meters and colored status
+glyphs, wrapped to the terminal width. Piped or redirected output stays
+plain text with no escape codes, and its content never depends on the
+width; `list` and `history` print one tab-separated record per line.
+`--json` output is always plain.
+
+| Variable | Effect |
+|----------|--------|
+| `NO_COLOR`, `MDOCTOR_NO_COLOR` | Any non-empty value drops every color; the layout stays (same as `--no-color`) |
+| `FORCE_COLOR=1` | Styled output even when piped (`NO_COLOR` still wins) |
+| `COLUMNS=N` | Layout width for styled output (default: the terminal width) |
+
+Outside a UTF-8 locale the boxes, meters and glyphs use ASCII.
 
 `MDOCTOR_DEBUG` is also an environment variable — the two forms are
 equivalent (the flag exists for one-off runs, the variable for scripts):
@@ -179,6 +196,18 @@ fixed step list of 7 on macOS / 6 on Linux. The opted-out modules —
 (worktrees, stopped Docker containers and unused images in one run) — run via `mdoctor clean -m <name>` or
 `mdoctor clean --interactive`.
 
+On a terminal, a cleanup run opens with a box that names the mode
+(`DRY-RUN` or `FORCE`), condenses each log line to a status glyph and a
+few words (`→ would run: brew cleanup -s`), and ends with a per-module
+table (changes, failed and skipped targets) and a summary box (estimate
+or space freed, disk use, log file). `--verbose` keeps the full
+timestamped log lines instead. The log file and piped output always carry
+the full lines.
+
+```bash
+mdoctor clean --verbose
+```
+
 Clean a specific target only:
 
 ```bash
@@ -242,6 +271,10 @@ mdoctor fix pacman         # [LOW]  Fix pacman packages (keyring refresh, full u
 mdoctor fix all            # Run all fixes
 ```
 
+On a terminal, each command a fix would run prints as
+`→ would run: <command>`, and `fix all` ends with a per-target count;
+piped output keeps the `[DRY RUN] <command>` log lines.
+
 ### Diagnose
 
 When the machine feels slow, run an active performance diagnosis
@@ -266,6 +299,15 @@ mdoctor history
 ```
 
 Shows recent scores, detects regressions ("Score dropped from 92 to 64 since last run").
+On a terminal it is a table with a trend sparkline. Piped, each run is one
+tab-separated record, oldest first, with no header:
+`timestamp  score  trend  rating  warnings  failures` (trend is `up`,
+`down`, `same` or `-` for the first row). Notes such as the regression
+warning go to stderr, so stdout holds only records:
+
+```bash
+mdoctor history 30 | awk -F'\t' '{print $1, $2}'   # timestamp and score
+```
 
 ### Benchmark
 
@@ -307,6 +349,15 @@ Show all available modules with categories and risk levels:
 
 ```bash
 mdoctor list
+```
+
+On a terminal: one table per module type. Piped: one tab-separated record
+per module, no header — `type  name  risk  category  description`, with
+type `check`, `cleanup`, `diagnose` or `fix` and risk `SAFE`, `LOW`,
+`MED` or `HIGH`:
+
+```bash
+mdoctor list | awk -F'\t' '$1 == "cleanup" {print $2, $3}'   # cleanup modules and risk
 ```
 
 ### Update
@@ -383,7 +434,7 @@ mdoctor/
 ├── uninstall.sh         # Uninstaller
 ├── doctor.sh            # Health check engine (20 on macOS / 18 on Linux)
 ├── cleanup.sh           # Cleanup engine (cleanup modules: 11 on macOS / 10 on Linux)
-├── lib/                 # Shared libraries (18 files)
+├── lib/                 # Shared libraries (21 files)
 │   ├── platform.sh      # OS/distro detection (macOS, Debian, Arch/Omarchy, etc.)
 │   ├── constants.sh     # Named thresholds/timeouts + truthy predicate
 │   ├── context.sh       # Module context contract (shared globals)
@@ -401,7 +452,10 @@ mdoctor/
 │   ├── help.sh          # usage_* renderers + shared flag parser
 │   ├── safety.sh        # Deletion safety primitives + whitelist policy
 │   ├── cleanup_scope.sh # Dev cache scope include/exclude config
-│   └── clean_common.sh  # Single-module + interactive cleanup helpers
+│   ├── clean_common.sh  # Single-module + interactive cleanup helpers
+│   ├── ui.sh            # Terminal style engine: output modes, theme, boxes, tables, meters
+│   ├── check_view.sh    # Styled check report (header, health box, attention table)
+│   └── clean_view.sh    # Styled clean/fix runs (mode box, per-module counts, summary box)
 ├── checks/              # Health check modules (23 files)
 │   ├── battery.sh       # Battery health & cycle count
 │   ├── hardware.sh      # CPU, RAM, thermals

@@ -22,7 +22,7 @@ fix_pacman() {
   local step_rc=0
 
   if ! command -v pacman >/dev/null 2>&1; then
-    echo "Pacman not available on this system."
+    say "Pacman not available on this system."
     # Honest failure (issue #220, same class as #111 in fixes/dns.sh):
     # nothing ran, so nothing was fixed. Only an actual apply (force) may
     # fail here: a dry run performs no work, so it must not poison
@@ -37,7 +37,7 @@ fix_pacman() {
     return 0
   fi
 
-  echo "Refreshing keyring..."
+  say "Refreshing keyring..."
   # Per-distro keyring package list; default archlinux-keyring. Garuda
   # has no garuda-keyring package — its keys ship in chaotic-keyring
   # alongside archlinux-keyring; Artix/ArcoLinux carry their own keyrings
@@ -63,7 +63,7 @@ fix_pacman() {
     run_cmd_args sudo pacman -Sy --needed --noconfirm "$_kr" || step_rc=$?
   done
 
-  echo "Upgrading packages..."
+  say "Upgrading packages..."
   run_cmd_args sudo pacman -Syu --noconfirm || step_rc=$?
 
   # Unmerged configs are read-only findings, never auto-merged.
@@ -74,7 +74,7 @@ fix_pacman() {
   fi
   if [ -n "$_pacnew" ]; then
     echo
-    echo "Unmerged config files found (merge them with 'pacdiff'):"
+    say "Unmerged config files found (merge them with 'pacdiff'):"
     printf '%s\n' "$_pacnew"
   fi
 

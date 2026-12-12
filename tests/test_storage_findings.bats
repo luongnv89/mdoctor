@@ -307,7 +307,7 @@ EOF
   MDOCTOR_REPORT_WARN_KB=1
 
   out=$(_storage_scan_home 2>&1)
-  [[ "$out" == *"ℹ️ ~/.mid:"* ]] || fail "dot-dir below the 10 GB warn line should be info: $out"
+  [[ "$out" == *"[info] ~/.mid:"* ]] || fail "dot-dir below the 10 GB warn line should be info: $out"
 }
 
 @test "#265: with nothing prunable, the Docker Desktop disk image keeps its record" {

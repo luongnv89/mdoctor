@@ -23,8 +23,8 @@ fix_timemachine() {
     return 1
   fi
 
-  echo "${YELLOW}[MED RISK] This operation verifies Time Machine backup integrity.${RESET}"
-  echo "${YELLOW}It may take a significant amount of time depending on backup size.${RESET}"
+  say "${YELLOW}[MED RISK] This operation verifies Time Machine backup integrity.${RESET}"
+  say "${YELLOW}It may take a significant amount of time depending on backup size.${RESET}"
   echo
 
   # Show destination info (read-only probes)
@@ -32,11 +32,11 @@ fix_timemachine() {
   dest_info=$(tmutil destinationinfo 2>/dev/null || true)
   if [ -z "$dest_info" ] || echo "$dest_info" | grep -qi "no destinations"; then
     status_fail "No Time Machine destination configured."
-    echo "Set up Time Machine in System Settings > General > Time Machine."
+    say "Set up Time Machine in System Settings > General > Time Machine."
     return 1
   fi
 
-  echo "Time Machine destination:"
+  say "Time Machine destination:"
   echo "$dest_info"
   echo
 
@@ -44,13 +44,13 @@ fix_timemachine() {
   local last_backup
   last_backup=$(tmutil latestbackup 2>/dev/null || echo "")
   if [ -n "$last_backup" ]; then
-    echo "Latest backup: ${last_backup}"
+    say "Latest backup: ${last_backup}"
   else
-    echo "No completed backups found."
+    say "No completed backups found."
   fi
   echo
 
-  echo "Verifying Time Machine backup integrity..."
+  say "Verifying Time Machine backup integrity..."
   if run_cmd_args sudo tmutil verifychecksums / 2>/dev/null; then
     status_ok "Time Machine repair check complete."
     return 0

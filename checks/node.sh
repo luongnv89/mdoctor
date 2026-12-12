@@ -66,7 +66,7 @@ check_node_npm() {
       else
         status_warn "${count} outdated global npm package(s)."   # timeout-capped probe
         status_info "Sample outdated global npm packages:"   # timeout-capped probe
-        head -n 5 "$npm_out_file" | sed 's/^/    - /'
+        head -n 5 "$npm_out_file" | out_raw_lines "    - "
         [ "$count" -gt 5 ] && status_info "    … see full list in ${npm_out_file}"
 
         add_action "Update global npm packages (audit probes are timeout-capped):

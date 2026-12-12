@@ -64,7 +64,7 @@ check_python() {
       else
         status_warn "${pip_count} outdated pip3 package(s) in the current environment."
         status_info "Sample outdated Python packages:"
-        head -n 8 "$pip_out_file" | sed 's/^/    - /'
+        head -n 8 "$pip_out_file" | out_raw_lines "    - "
         [ "$pip_count" -gt 8 ] && status_info "    … see full list in ${pip_out_file}"
 
         add_action "Update Python packages in this environment:

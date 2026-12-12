@@ -18,7 +18,7 @@ fi
 fix_bluetooth() {
   header "Resetting Bluetooth"
 
-  echo "${YELLOW}Note: Connected Bluetooth devices may need to be re-paired after reset.${RESET}"
+  say "${YELLOW}Note: Connected Bluetooth devices may need to be re-paired after reset.${RESET}"
   echo
 
   # Task 1.3: bluetoothd is BlueZ's daemon on Linux — signalling it would
@@ -28,10 +28,10 @@ fix_bluetooth() {
     return 1
   fi
 
-  echo "Restarting Bluetooth daemon..."
+  say "Restarting Bluetooth daemon..."
   if run_cmd_args sudo pkill -HUP bluetoothd 2>/dev/null; then
     status_ok "Bluetooth module reset. The daemon will auto-restart via launchd."
-    echo "If devices disconnect, re-pair them from System Settings > Bluetooth."
+    say "If devices disconnect, re-pair them from System Settings > Bluetooth."
     return 0
   else
     status_warn "Could not reset the Bluetooth module."

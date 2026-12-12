@@ -48,10 +48,20 @@ init_colors() {
   # where colors are never wanted).
   mdoctor_term_init
 
-  CHECK="✅"
-  WARN="⚠️"
-  CROSS="❌"
-  INFO="ℹ️"
+  # Status markers: single-width glyphs in their level color on a styled
+  # terminal; plain ASCII words everywhere else (pipes, files, --json
+  # logs), so grep and alignment never depend on emoji widths.
+  if is_truthy "$UI_STYLED"; then
+    ui_glyph ok;   CHECK="$_UI_G"
+    ui_glyph warn; WARN="$_UI_G"
+    ui_glyph fail; CROSS="$_UI_G"
+    ui_glyph info; INFO="$_UI_G"
+  else
+    CHECK="[ok]"
+    WARN="[warn]"
+    CROSS="[FAIL]"
+    INFO="[info]"
+  fi
 }
 
 ########################################
@@ -488,14 +498,39 @@ progress_stop() {
 # UI HELPERS
 ########################################
 
+# Per-module tallies for the check summary's "needs attention" table.
+# Parallel indexed arrays (Bash 3.2: no associative arrays); _CHK_CUR is
+# the row the status helpers count into (-1 before the first step).
+_CHK_MODS=() _CHK_OK=() _CHK_WARN=() _CHK_FAIL=()
+_CHK_CUR=-1
+OK_COUNT=0
+INFO_COUNT=0
+_STEP_LAST_MODULE=""
+
 step() {
   progress_pause
 
-  STEP_CURRENT=$((STEP_CURRENT + 1))
-  local title="$1"
-  echo
-  echo "${BOLD}➤ [${STEP_CURRENT}/${STEP_TOTAL}] ${title}${RESET}"
-  echo "----------------------------------------"
+  local title="$1" mod="${_JSON_MODULE:-}"
+  # The counter counts modules, not step() calls: a module that opens
+  # several steps (updates) keeps its number. Without a module context
+  # (cleanup engines) every step is a new unit, as before.
+  if [ -z "$mod" ] || [ "$mod" != "$_STEP_LAST_MODULE" ] || [ "$_CHK_CUR" -lt 0 ]; then
+    STEP_CURRENT=$((STEP_CURRENT + 1))
+    _STEP_LAST_MODULE="$mod"
+    _CHK_CUR=${#_CHK_MODS[@]}
+    _CHK_MODS[$_CHK_CUR]="${mod:-$title}"
+    _CHK_OK[$_CHK_CUR]=0
+    _CHK_WARN[$_CHK_CUR]=0
+    _CHK_FAIL[$_CHK_CUR]=0
+  fi
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_emit ""
+    ui_rule "$title" "${STEP_CURRENT}/${STEP_TOTAL}"
+  else
+    echo
+    echo "➤ [${STEP_CURRENT}/${STEP_TOTAL}] ${title}"
+    echo "----------------------------------------"
+  fi
 
   md_append ""
   md_append "## [${STEP_CURRENT}/${STEP_TOTAL}] ${title}"
@@ -506,8 +541,13 @@ step() {
 
 section_title() {
   local title="$1"
-  echo
-  echo "${BOLD}${BLUE}== ${title} ==${RESET}"
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_emit ""
+    ui_rule "$title"
+  else
+    echo
+    echo "== ${title} =="
+  fi
 
   md_append ""
   md_append "## ${title}"
@@ -537,9 +577,89 @@ _status_emit() {
 # The four status_* helpers: emit the line, append to the report, record
 # for --json. No more progress_stop/progress_start sandwich around every
 # line — the spinner worker stays up for the whole run.
+# _status_line MARKER MESSAGE — one status line. Styled: the message is
+# sanitized and wrapped to the width under a hanging indent, each physical
+# line emitted on its own (the spinner channel flattens newlines). Plain:
+# one line, exactly as recorded.
+_status_line() {
+  local marker="$1" msg="$2"
+  if is_truthy "${UI_STYLED:-false}"; then
+    msg="${msg//$'\n'/ }"
+    msg="${msg//$'\t'/ }"
+    # Markers are one cell, except ASCII "->" (two): the hang follows.
+    ui_len "$marker"
+    local mw="$_UI_LEN" hang
+    ui_sanitize "$msg"
+    ui_wrap $(( UI_WIDTH - 3 - mw )) "$_UI_S"
+    local i=0 n=${#_UI_WRAP[@]} lines=("${_UI_WRAP[@]}")
+    _status_emit "  ${marker} ${lines[0]}"
+    ui_rep " " $(( 3 + mw )); hang="$_UI_R"
+    i=1
+    while [ "$i" -lt "$n" ]; do
+      _status_emit "${hang}${lines[$i]}"
+      i=$((i + 1))
+    done
+  else
+    _status_emit "  ${marker} ${msg}"
+  fi
+}
+
+# out_raw LINE — a preformatted line of command output (df rows, package
+# lists). Styled: sanitized and shortened to the width with an ellipsis
+# (wrapping would break its columns); plain: printed as is.
+out_raw() {
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_sanitize "$1"
+    if [ "${#_UI_S}" -gt "$UI_WIDTH" ]; then
+      _ui_fit "$_UI_S" "$UI_WIDTH"
+    fi
+    _status_emit "${UI_C_DIM}${_UI_S}${UI_C_RESET}"
+  else
+    _status_emit "$1"
+  fi
+}
+
+# say TEXT — one line of narration (fix steps, notes). Styled: color codes
+# dropped, sanitized and wrapped to the width under a 2-cell indent; plain:
+# printed exactly as given (echo's output).
+say() {
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_strip "$*"
+    ui_sanitize "${_UI_S//$'\n'/ }"
+    ui_wrap $(( UI_WIDTH - 2 )) "$_UI_S"
+    local _l
+    for _l in "${_UI_WRAP[@]}"; do
+      _status_emit "  ${_l}"
+    done
+  else
+    printf '%s\n' "$*"
+  fi
+  return 0
+}
+
+# out_raw_lines PREFIX — out_raw every stdin line, prefixed with PREFIX.
+out_raw_lines() {
+  local _l
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    out_raw "${1-}${_l}"
+  done
+}
+
+# _chk_count FIELD — bump the current module's tally (no-op before step).
+_chk_count() {
+  [ "$_CHK_CUR" -ge 0 ] 2>/dev/null || return 0
+  case "$1" in
+    ok)   _CHK_OK[$_CHK_CUR]=$(( ${_CHK_OK[$_CHK_CUR]:-0} + 1 )) ;;
+    warn) _CHK_WARN[$_CHK_CUR]=$(( ${_CHK_WARN[$_CHK_CUR]:-0} + 1 )) ;;
+    fail) _CHK_FAIL[$_CHK_CUR]=$(( ${_CHK_FAIL[$_CHK_CUR]:-0} + 1 )) ;;
+  esac
+}
+
 status_ok() {
   local msg="$1"
-  _status_emit "  ${CHECK} ${GREEN}${msg}${RESET}"
+  OK_COUNT=$((OK_COUNT + 1))
+  _chk_count ok
+  _status_line "$CHECK" "$msg"
   md_append "- ✅ ${msg}"
   _json_record_status "ok" "$msg"
 }
@@ -547,7 +667,8 @@ status_ok() {
 status_warn() {
   local msg="$1"
   WARN_COUNT=$((WARN_COUNT + 1))
-  _status_emit "  ${WARN} ${YELLOW}${msg}${RESET}"
+  _chk_count warn
+  _status_line "$WARN" "$msg"
   md_append "- ⚠️ ${msg}"
   _json_record_status "warn" "$msg"
 }
@@ -555,14 +676,16 @@ status_warn() {
 status_fail() {
   local msg="$1"
   FAIL_COUNT=$((FAIL_COUNT + 1))
-  _status_emit "  ${CROSS} ${RED}${msg}${RESET}"
+  _chk_count fail
+  _status_line "$CROSS" "$msg"
   md_append "- ❌ ${msg}"
   _json_record_status "fail" "$msg"
 }
 
 status_info() {
   local msg="$1"
-  _status_emit "  ${INFO} ${msg}"
+  INFO_COUNT=$((INFO_COUNT + 1))
+  _status_line "$INFO" "$msg"
   md_append "- ℹ️ ${msg}"
   _json_record_status "info" "$msg"
 }

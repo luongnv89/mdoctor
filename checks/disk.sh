@@ -49,7 +49,7 @@ check_disk() {
       if (( _dfn > 2 )); then
         break
       fi
-      printf '  %s\n' "$_dfl"
+      out_raw "  ${_dfl}"
     done <<< "$_df_out"
   fi
 

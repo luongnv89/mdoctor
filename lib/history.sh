@@ -21,6 +21,10 @@ if ! declare -f validate_deletion_path >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   source "${_mdoctor_history_lib_dir}/safety.sh"
 fi
+if ! declare -f ui_table >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "${_mdoctor_history_lib_dir}/ui.sh"
+fi
 unset _mdoctor_history_lib_dir
 
 HISTORY_DIR="${HOME}/.mdoctor/history"
@@ -162,26 +166,29 @@ history_show() {
   count=$((10#$count))
   local files=()
   local f
+  local styled=false
+  is_truthy "${UI_STYLED:-false}" && styled=true
 
-  if [ ! -d "$HISTORY_DIR" ]; then
-    echo "No history yet. Run 'mdoctor check' first."
-    return 0
+  # Piped/plain: one tab-separated record per run, oldest first, no
+  # header — timestamp  score  trend  rating  warnings  failures — with
+  # notes on stderr so stdout stays records only. Styled: a table plus
+  # a sparkline of the shown scores.
+  if [ -d "$HISTORY_DIR" ]; then
+    # Collect history files sorted by name (chronological)
+    while IFS= read -r f; do
+      files+=("$f")
+    done < <(find "$HISTORY_DIR" -name '*.json' -type f 2>/dev/null | sort)
   fi
-
-  # Collect history files sorted by name (chronological)
-  while IFS= read -r f; do
-    files+=("$f")
-  done < <(find "$HISTORY_DIR" -name '*.json' -type f 2>/dev/null | sort)
 
   local total=${#files[@]}
   if (( total == 0 )); then
-    echo "No history yet. Run 'mdoctor check' first."
+    if is_truthy "$styled"; then
+      ui_emit "No history yet. Run 'mdoctor check' first."
+    else
+      echo "No history yet. Run 'mdoctor check' first." >&2
+    fi
     return 0
   fi
-
-  # Show header
-  printf "  %-20s  %-6s  %-5s  %-18s  %s\n" "Date" "Score" "Trend" "Rating" "W/F"
-  printf "  %-20s  %-6s  %-5s  %-18s  %s\n" "--------------------" "------" "-----" "------------------" "---"
 
   # Calculate start index
   local start=0
@@ -189,7 +196,13 @@ history_show() {
     start=$((total - count))
   fi
 
-  local prev_score=-1
+  local prev_score=-1 shown=0 scores=() g_up="" g_down="" g_same=""
+  _UI_TROWS=()
+  if is_truthy "$styled"; then
+    g_up="${UI_C_LOW}${UI_G_UP}${UI_C_RESET}"
+    g_down="${UI_C_HIGH}${UI_G_DOWN}${UI_C_RESET}"
+    g_same="${UI_C_DIM}${UI_G_SAME}${UI_C_RESET}"
+  fi
   local i=$start
   while (( i < total )); do
     local file="${files[$i]}"
@@ -246,30 +259,53 @@ history_show() {
       i=$((i + 1))
       continue
     fi
-    # Trend arrow
-    local trend=" "
+    score=$((10#$score))
+    # Trend against the previous shown entry
+    local trend="-" trend_s=""
     if (( prev_score >= 0 )); then
       if (( score > prev_score )); then
-        trend="^ UP"
+        trend="up" trend_s="${g_up} +$((score - prev_score))"
       elif (( score < prev_score )); then
-        trend="v DN"
+        trend="down" trend_s="${g_down} -$((prev_score - score))"
       else
-        trend="= =="
+        trend="same" trend_s="$g_same"
       fi
     fi
 
-    # Format timestamp for display (remove T and Z)
-    local display_ts="${ts/T/ }"
-    display_ts="${display_ts%Z}"
-
-    printf "  %-20s  %3d     %-5s  %-18s  %s/%s\n" \
-      "$display_ts" "$score" "$trend" "$rating" "$warnings" "$failures"
+    # Text fields are user-writable state: sanitized before display.
+    ui_sanitize_field "$ts"; ts="$_UI_S"
+    ui_sanitize_field "$rating"; rating="$_UI_S"
+    if is_truthy "$styled"; then
+      # Format timestamp for display (remove T and Z)
+      local display_ts="${ts/T/ }"
+      display_ts="${display_ts%Z}"
+      _UI_TROWS+=("${display_ts}${UI_US}${score}${UI_US}${trend_s}${UI_US}${rating}${UI_US}${warnings}/${failures}")
+    else
+      _UI_TROWS+=("${ts}${UI_US}${score}${UI_US}${trend}${UI_US}${rating}${UI_US}${warnings}${UI_US}${failures}")
+    fi
+    scores+=("$score")
+    shown=$((shown + 1))
 
     prev_score=$score
     i=$((i + 1))
   done
 
-  echo
+  if is_truthy "$styled"; then
+    _UI_TH=(date score trend rating "w/f")
+    _UI_TP=(1 1 2 3 2)
+    _UI_TA=(l r l l r)
+    _UI_THINT="mdoctor history | cat"
+    ui_border check
+    local unit="runs"
+    [ "$total" -eq 1 ] && unit="run"
+    ui_table "health history" "${shown} of ${total} ${unit}"
+    if [ "$shown" -gt 1 ]; then
+      ui_spark ${scores[@]+"${scores[@]}"}
+      [ -n "$_UI_M" ] && ui_emit "  ${UI_C_DIM}trend${UI_C_RESET}  ${_UI_M}"
+    fi
+  else
+    ui_table ""
+  fi
 
   # Detect regression
   if (( total >= 2 )); then
@@ -294,10 +330,26 @@ history_show() {
       echo "warning: skipping regression check with invalid scores" >&2
       return
     fi
+    prev_s=$((10#$prev_s)) last_s=$((10#$last_s))
 
     if (( last_s < prev_s )); then
       local diff=$((prev_s - last_s))
-      echo "  Warning: Score dropped from ${prev_s} to ${last_s} (down ${diff} points) since last run."
+      local msg="Score dropped from ${prev_s} to ${last_s} (down ${diff} points) since last run."
+      if is_truthy "$styled"; then
+        ui_glyph warn
+        ui_wrap $(( UI_WIDTH - 4 )) "$msg"
+        local _wl _wfirst=true
+        for _wl in "${_UI_WRAP[@]}"; do
+          if is_truthy "$_wfirst"; then
+            ui_emit "  ${_UI_G} ${_wl}"
+            _wfirst=false
+          else
+            ui_emit "    ${_wl}"
+          fi
+        done
+      else
+        echo "Warning: ${msg}" >&2
+      fi
     fi
   fi
 }
