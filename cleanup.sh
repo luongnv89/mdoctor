@@ -261,15 +261,13 @@ cleanup_force_preflight_summary() {
   fi
 
   if is_debian; then
-    preflight_size_path "/var/cache/apt/archives"
-    total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "/var/cache/apt/archives" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "/var/cache/apt/archives" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "/var/cache/apt/archives"
-    fi
+    # Issue #288: only the .deb archives are sized, and the packages
+    # autoremove would uninstall are named (shared with mdoctor's arm).
+    local apt_kb=""
+    apt_kb=$(preflight_find_kb "$APT_ARCHIVES_DIR" -maxdepth 1 -type f -name '*.deb') || apt_kb=""
+    total_kb=$((total_kb + ${apt_kb:-0}))
+    preflight_target_line "$APT_ARCHIVES_DIR" "$apt_kb" "" "  - %-45s" "${APT_ARCHIVES_DIR} (*.deb)"
+    apt_preflight_autoremove_line "  - %s"
   fi
 
   if is_arch; then

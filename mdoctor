@@ -284,8 +284,18 @@ cmd_clean_preflight_summary_module() {
       total_kb=$((total_kb + XCODE_PREVIEW_KB))
       ;;
     apt)
-      add_path "APT cache" "/var/cache/apt/archives"
-      echo "  - apt autoremove (size estimate: n/a)"
+      if ! declare -f apt_autoremove_candidates >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/apt.sh"
+      fi
+      # Issue #288: only the .deb archives are sized (not the lock file or
+      # the root-only partial/), and the packages autoremove would
+      # uninstall are named.
+      local apt_kb=""
+      apt_kb=$(preflight_find_kb "$APT_ARCHIVES_DIR" -maxdepth 1 -type f -name '*.deb') || apt_kb=""
+      total_kb=$((total_kb + ${apt_kb:-0}))
+      preflight_target_line "$APT_ARCHIVES_DIR" "$apt_kb" "" "  - %-30s %s" "APT cache (*.deb)" "$APT_ARCHIVES_DIR"
+      apt_preflight_autoremove_line "  - %s"
       ;;
     pacman)
       add_path "Pacman cache" "/var/cache/pacman/pkg"

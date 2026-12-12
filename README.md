@@ -496,7 +496,7 @@ mdoctor/
 │   ├── dev_caches.sh    # Developer dependency & package caches
 │   ├── worktrees.sh     # Git worktrees safe to delete (opt-in via -m)
 │   ├── reclaim.sh       # Worktrees + stopped containers + unused images (opt-in via -m)
-│   ├── apt.sh           # APT package cache cleanup (Debian Linux)
+│   ├── apt.sh           # APT package cache cleanup + autoremove (Debian Linux)
 │   └── pacman.sh        # pacman package cache cleanup (Arch Linux)
 ├── fixes/               # Fix modules (11 files)
 │   ├── homebrew.sh      # Homebrew update & repair (macOS)

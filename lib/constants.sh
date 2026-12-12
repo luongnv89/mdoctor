@@ -187,6 +187,8 @@ export MDOCTOR_DOCKER_DF_TIMEOUT_S="${MDOCTOR_DOCKER_DF_TIMEOUT_S:-20}"
 export MDOCTOR_DNS_TIMEOUT_S="${MDOCTOR_DNS_TIMEOUT_S:-5}"
 export MDOCTOR_NET_TIMEOUT_S="${MDOCTOR_NET_TIMEOUT_S:-15}"
 export MDOCTOR_CMD_TIMEOUT_S="${MDOCTOR_CMD_TIMEOUT_S:-10}"
+# 'apt-get -s autoremove' resolves the whole dependency graph (issue #288).
+export MDOCTOR_APT_SIM_TIMEOUT_S="${MDOCTOR_APT_SIM_TIMEOUT_S:-30}"
 export MDOCTOR_SYSINFO_TIMEOUT_S="${MDOCTOR_SYSINFO_TIMEOUT_S:-45}"
 
 # mdoctor_timeout backend override (issue #101): unset/empty = auto

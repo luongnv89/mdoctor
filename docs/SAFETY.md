@@ -88,9 +88,14 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   devices are only listed with their size. Booted devices are never
   selected.
 - `sudo apt-get clean` / `autoclean` / `autoremove -y` —
-  `cleanups/apt.sh:19,22,26`. Runs the system package manager with
+  `cleanups/apt.sh` (`clean_apt_cache`). Runs the system package manager with
   privilege, including an unattended `autoremove` that uninstalls
-  packages. Not filtered by any path check.
+  packages. Not filtered by any path check. The packages are named
+  first: an `apt-get -s autoremove` simulation feeds the dry-run
+  ("would remove package: <name>") and the force pre-flight ("apt
+  autoremove: N package(s): …"); autoremove runs only when that list is
+  non-empty and never when the simulation fails. `clean`/`autoclean` run
+  only when `/var/cache/apt/archives` holds `.deb` files.
 - `sudo paccache -r` / `pacman -Sc --noconfirm` / `pacman -Rns
   --noconfirm <orphans>` — `cleanups/pacman.sh`. Same class on
   Arch-family: privileged package-manager runs, including an unattended

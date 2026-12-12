@@ -129,7 +129,7 @@ A full `mdoctor clean` does not run every registered module — it runs a fixed 
 | `logs` | Old log files | Both |
 | `downloads` | Report only: lists large files in `~/Downloads` older than threshold (never deletes) | Both |
 | `crash_reports` | Old crash and diagnostic reports | Both |
-| `apt` | APT package cache (`/var/cache/apt/archives`) plus autoremove | Linux only |
+| `apt` | APT package cache (`.deb` files in `/var/cache/apt/archives`) plus `apt-get autoremove` of unused packages; the dry-run and the force pre-flight name each package it would remove | Linux only |
 | `pacman` | pacman package cache (`/var/cache/pacman/pkg`), AUR helper caches, plus orphan removal | Linux only |
 | `ios_backups` | Old iOS device backups | macOS only |
 | `browser` | Browser cache files | Both |

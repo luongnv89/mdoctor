@@ -337,7 +337,7 @@ _victim() {
     >"$TMPHOME/eof.out" 2>&1 || rc=$?
   [ "$rc" -eq 1 ] || { cat "$TMPHOME/eof.out"; fail "EOF refusal exited $rc"; }
   assert_contains "$TMPHOME/eof.out" "Refusing --force on a non-tty"
-  assert_not_contains "$TMPHOME/eof.out" "[y/N] Refusing"
+  assert_not_contains "$TMPHOME/eof.out" "\\[y/N\\] Refusing"
   assert_not_contains "$TMPHOME/eof.out" "Cancelled"
   grep -q '^Refusing --force' "$TMPHOME/eof.out" || { cat "$TMPHOME/eof.out"; fail "refusal not on its own line"; }
   assert_file_exists "$victim"
