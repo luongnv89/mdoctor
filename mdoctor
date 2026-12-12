@@ -622,7 +622,7 @@ cmd_clean_check_module() {
 }
 
 cmd_clean() {
-  local force=false module="" interactive=false
+  local force=false module="" interactive=false saw_dry_run=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_clean "$@" || return 0
@@ -631,8 +631,9 @@ cmd_clean() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --force|-f) force=true; shift ;;
-      # Issue #106: --dry-run/-n explicitly affirms the default; last flag wins.
-      --dry-run|-n) force=false; shift ;;
+      # Issue #106: --dry-run/-n explicitly affirms the default. Issue #288:
+      # combined with --force (either order) it is an error, never last-wins.
+      --dry-run|-n) saw_dry_run=true; shift ;;
       --module|-m)
         # Issue #105: same arity guard as cmd_check — name the flag and
         # reuse the unknown-module error's registry-derived list.
@@ -640,6 +641,11 @@ cmd_clean() {
           error "-m/--module requires a module name"
           register_all_modules
           registry_available_text cleanup "Available modules" >&2
+          return 1
+        fi
+        # Issue #288: a second -m used to silently replace the first.
+        if [ -n "$module" ]; then
+          error "-m/--module given more than once; run one module per command or use -i."
           return 1
         fi
         module="$2"; shift 2 ;;
@@ -650,6 +656,11 @@ cmd_clean() {
       *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
+
+  if is_truthy "$force" && is_truthy "$saw_dry_run"; then
+    error "Use either --dry-run or --force, not both."
+    return 1
+  fi
 
   mdoctor_validate_days_env || return 2
 

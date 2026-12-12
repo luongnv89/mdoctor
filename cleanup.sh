@@ -73,17 +73,20 @@ fi
 
 LOGFILE="$(platform_log_dir)/mdoctor_cleanup.log"
 
+_cleanup_saw_force=false
+_cleanup_saw_dry_run=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force|-f)
       DRY_RUN=false
+      _cleanup_saw_force=true
       shift
       ;;
     --dry-run|-n)
       # Explicit form of the default (issue #106): accepted so the
-      # safe mode can be declared by name. Last flag wins — it
-      # cancels an earlier --force; a later --force overrides it.
-      DRY_RUN=true
+      # safe mode can be declared by name. Issue #288: combined with
+      # --force (either order) it is an error, checked after the loop.
+      _cleanup_saw_dry_run=true
       shift
       ;;
     --debug)
@@ -112,6 +115,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+if is_truthy "$_cleanup_saw_force" && is_truthy "$_cleanup_saw_dry_run"; then
+  echo "Use either --dry-run or --force, not both." >&2
+  exit 1
+fi
+unset _cleanup_saw_force _cleanup_saw_dry_run
 
 ########################################
 # PROGRESS HANDLING

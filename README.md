@@ -179,6 +179,9 @@ Force mode (actually deletes):
 mdoctor clean --force
 ```
 
+`--dry-run` and `--force` cannot be combined (either order exits 1), and
+`-m` takes one module per run; use `-i` to pick several.
+
 Force mode prints a pre-flight summary of touched targets, then asks
 `Proceed with deletion? [y/N]` — only an explicit `y` proceeds. For
 non-interactive runs, `mdoctor clean --force --yes` (or `-y`, or the

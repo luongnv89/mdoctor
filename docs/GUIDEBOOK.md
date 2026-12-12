@@ -151,6 +151,9 @@ mdoctor clean --interactive          # Guided module selection
 mdoctor clean --interactive --force  # Guided destructive run
 ```
 
+`--dry-run` together with `--force` is an error (exit 1) in either order,
+and `-m` may be given once; use `--interactive` to run several modules.
+
 ---
 
 ## Fix Cheat Sheet

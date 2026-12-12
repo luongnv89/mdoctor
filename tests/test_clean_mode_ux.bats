@@ -11,8 +11,8 @@
 #   - Both pre-flight summaries name the whitelist file and what it is for.
 #   - The single-module check path ends with the same counts and
 #     terminator the full run emits.
-# Flag conflicts resolve last-wins: a `--dry-run` after `--force` keeps the
-# run dry; a `--force` after `--dry-run` re-arms the confirmation gate.
+# Flag conflicts are errors (issue #288): `--dry-run` with `--force` in
+# either order, and a repeated `-m`, exit 1 before anything runs.
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -67,25 +67,42 @@ _victim() {
   assert_file_exists "$victim"
 }
 
-@test "flag conflicts resolve last-wins: --force --dry-run stays dry" {
-  local victim
-  victim="$(_victim last_wins.txt)"
-  # --force --dry-run: the later flag cancels force — no confirmation
-  # gate, nothing deleted, exit 0.
-  printf 'y\n' | HOME="$TMPHOME" ./mdoctor clean --force --dry-run -m trash \
-    >"$TMPHOME/force_dry.out" 2>&1
-  assert_contains "$TMPHOME/force_dry.out" "dry-run mode"
-  assert_not_contains "$TMPHOME/force_dry.out" "Proceed with deletion"
-  assert_file_exists "$victim"
+@test "--dry-run with --force is an error in either order and deletes nothing (issue #288)" {
+  local victim rc args
+  victim="$(_victim conflict.txt)"
+  # --yes is given so that, without the conflict check, the force run
+  # would really delete the victim.
+  for args in "--force --dry-run" "--dry-run --force" "-n -f" "-f -n"; do
+    rc=0
+    # shellcheck disable=SC2086
+    HOME="$TMPHOME" ./mdoctor clean $args --yes -m trash </dev/null \
+      >"$TMPHOME/conflict.out" 2>&1 || rc=$?
+    [ "$rc" -eq 1 ] || { cat "$TMPHOME/conflict.out"; fail "clean $args: expected exit 1, got $rc"; }
+    assert_contains "$TMPHOME/conflict.out" "Use either --dry-run or --force, not both."
+    assert_not_contains "$TMPHOME/conflict.out" "Cleanup module: trash"
+    assert_file_exists "$victim"
+  done
 
-  # --dry-run --force: the later flag re-arms the destructive path —
-  # refused on a non-tty without MDOCTOR_ASSUME_YES (fail closed).
-  local rc=0
-  HOME="$TMPHOME" ./mdoctor clean --dry-run --force -m trash </dev/null \
-    >"$TMPHOME/dry_force.out" 2>&1 || rc=$?
-  [ "$rc" -ne 0 ] || fail "Expected refusal for 'clean --dry-run --force' without confirmation"
-  assert_contains "$TMPHOME/dry_force.out" "force mode"
-  assert_contains "$TMPHOME/dry_force.out" "MDOCTOR_ASSUME_YES"
+  # The full-run engine rejects the pair the same way.
+  for args in "--force --dry-run" "-n -f"; do
+    rc=0
+    # shellcheck disable=SC2086
+    MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./cleanup.sh $args </dev/null \
+      >"$TMPHOME/conflict_full.out" 2>&1 || rc=$?
+    [ "$rc" -eq 1 ] || { cat "$TMPHOME/conflict_full.out"; fail "cleanup.sh $args: expected exit 1, got $rc"; }
+    assert_contains "$TMPHOME/conflict_full.out" "Use either --dry-run or --force, not both."
+    assert_file_exists "$victim"
+  done
+}
+
+@test "a repeated -m is an error, not last-wins (issue #288)" {
+  local victim rc=0
+  victim="$(_victim repeat_m.txt)"
+  HOME="$TMPHOME" ./mdoctor clean -m logs -m trash --force --yes </dev/null \
+    >"$TMPHOME/repeat_m.out" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$TMPHOME/repeat_m.out"; fail "expected exit 1, got $rc"; }
+  assert_contains "$TMPHOME/repeat_m.out" "-m/--module given more than once; run one module per command or use -i."
+  assert_not_contains "$TMPHOME/repeat_m.out" "Cleanup module:"
   assert_file_exists "$victim"
 }
 
