@@ -194,7 +194,16 @@ _run_mode() {
   [[ "$out" == *"[SAFE]"* ]] || fail "risk badge replaced by a file name: $out"
   [[ "$out" == *"[MED]"* ]] || fail "risk badge replaced by a file name: $out"
   [[ "$out" == *"Battery health"* ]] || fail "description cell shifted: $out"
-  case $- in *f*) fail "ui_table left noglob on" ;; esac
+}
+
+@test "_ui_row_cells restores the caller's noglob setting" {
+  set +f
+  _ui_row_cells "a${UI_US}[b]"
+  case $- in *f*) set +f; fail "noglob left on" ;; esac
+  set -f
+  _ui_row_cells "a${UI_US}[b]"
+  case $- in *f*) set +f ;; *) fail "caller's noglob turned off" ;; esac
+  [ "${_UI_CELLS[1]}" = "[b]" ] || fail "cell changed: ${_UI_CELLS[1]}"
 }
 
 @test "mdoctor list (FORCE_COLOR) keeps its cells in a dir of one-letter files" {
