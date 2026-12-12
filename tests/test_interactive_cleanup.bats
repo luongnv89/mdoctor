@@ -72,3 +72,25 @@ teardown_file() {
   # The specific error must be reported, not just any failure.
   assert_contains "$TMPHOME/invalid_run.txt" "Selection out of range"
 }
+
+# Issue #288 (clean-6): declining the confirmation for every picked module
+# is a cancel, never "finished with errors"; clean-7: the no-selection
+# message goes to stderr with the menu.
+@test "clean -i --force: declining the prompt reports a cancel and exits 0 (issue #288)" {
+  echo "sample" > "$TRASH_DIR/decline.txt"
+  local idx rc=0
+  idx="$(trash_menu_index)"
+  printf '%s\nn\n' "$idx" | env -u MDOCTOR_ASSUME_YES HOME="$TMPHOME" ./mdoctor clean -i --force \
+    >"$TMPHOME/i_decline.out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { cat "$TMPHOME/i_decline.out"; fail "interactive decline exited $rc"; }
+  assert_contains "$TMPHOME/i_decline.out" "Cancelled: nothing was deleted."
+  assert_contains "$TMPHOME/i_decline.out" "Interactive cleanup cancelled: nothing was deleted."
+  assert_not_contains "$TMPHOME/i_decline.out" "finished with errors"
+  assert_file_exists "$TRASH_DIR/decline.txt"
+}
+
+@test "clean -i with no selection prints its cancel line on stderr (issue #288)" {
+  HOME="$TMPHOME" ./mdoctor clean -i </dev/null >"$TMPHOME/i_none.out" 2>"$TMPHOME/i_none.err"
+  assert_not_contains "$TMPHOME/i_none.out" "No modules selected"
+  assert_contains "$TMPHOME/i_none.err" "No modules selected. Cancelled."
+}

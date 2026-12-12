@@ -675,8 +675,11 @@ cmd_clean() {
   fi
   if [ -n "$module" ]; then
     cmd_clean_check_module "$cleanup_list" "$module" || return 1
-    run_single_cleanup_module "$cleanup_list" "$module" "$force"
-    return $?
+    local _module_rc=0
+    run_single_cleanup_module "$cleanup_list" "$module" "$force" || _module_rc=$?
+    # Issue #288: a declined confirmation is a cancel — exit 0.
+    [ "$_module_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] && return 0
+    return "$_module_rc"
   fi
   if is_truthy "$interactive"; then
     run_interactive_cleanup "$cleanup_list" "$force"

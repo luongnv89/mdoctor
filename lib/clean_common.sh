@@ -182,7 +182,10 @@ run_single_cleanup_module() {
     cmd_clean_preflight_summary_module "$selected_module" "$summary_days"
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
-    confirm_destructive_execution "cleanup module ${selected_module}" || return 1
+    # Issue #288: the gate's code is returned as is — MDOCTOR_RC_CANCELLED
+    # for a deliberate "n", which cmd_clean and the interactive driver
+    # report as a cancel, never as an error.
+    confirm_destructive_execution "cleanup module ${selected_module}" || return $?
   elif ! is_truthy "$_report_only"; then
     # Issue #263: a dry-run sizes the same targets as the force pre-flight
     # (stdout discarded) so its closing summary quotes the same estimate.
@@ -434,7 +437,8 @@ run_interactive_cleanup() {
   selected_line="$(select_interactive_modules "$module_list" "$force")" || selection_rc=$?
 
   if [ "$selection_rc" -eq 1 ]; then
-    echo "No modules selected. Cancelled."
+    # Issue #288: stderr, with the menu it answers.
+    echo "No modules selected. Cancelled." >&2
     return 0
   fi
   if [ "$selection_rc" -ne 0 ]; then
@@ -456,17 +460,28 @@ run_interactive_cleanup() {
   source "${MDOCTOR_DIR}/lib/safety.sh"
   safety_ledger_reset
   _MDOCTOR_CLEAN_LEDGER_HELD=true
-  local module_rc
+  local module_rc picked=0 cancelled=0
   for selected_module in $selected_line; do
     echo
     echo "${BOLD}== Running cleanup module: ${selected_module} ==${RESET}"
     module_rc=0
+    picked=$((picked + 1))
     run_single_cleanup_module "$module_list" "$selected_module" "$force" || module_rc=$?
+    # Issue #288: a declined confirmation is a cancel, not an error.
+    if [ "$module_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ]; then
+      cancelled=$((cancelled + 1))
+      continue
+    fi
     if [ "$module_rc" -ne 0 ] && [ "$all_rc" -eq 0 ]; then
       all_rc="$module_rc"
     fi
   done
   _MDOCTOR_CLEAN_LEDGER_HELD=""
+  if [ "$cancelled" -gt 0 ] && [ "$cancelled" -eq "$picked" ]; then
+    echo
+    echo "Interactive cleanup cancelled: nothing was deleted."
+    return 0
+  fi
   echo
   safety_print_run_summary
 

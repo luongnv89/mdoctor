@@ -414,7 +414,14 @@ main() {
     fi
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
-    confirm_destructive_execution "full cleanup" || exit 1
+    # Issue #288: a declined prompt is a cancel (exit 0); EOF refuses.
+    local _confirm_rc=0
+    confirm_destructive_execution "full cleanup" || _confirm_rc=$?
+    if [ "$_confirm_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ]; then
+      exit 0
+    elif [ "$_confirm_rc" -ne 0 ]; then
+      exit 1
+    fi
   else
     # Issue #263: a dry-run deletes nothing, so a df delta is always 0.
     # Size the same targets the force pre-flight sizes and keep only the

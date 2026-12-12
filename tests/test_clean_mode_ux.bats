@@ -299,3 +299,60 @@ _victim() {
   assert_contains "$TMPHOME/yes_main_help.out" "clean --force --yes"
   assert_contains "$TMPHOME/yes_main_help.out" "MDOCTOR_ASSUME_YES"
 }
+
+# Issue #288 (clean-6, clean-10): a deliberate "n" (or an empty Enter) at
+# the prompt is a cancel — exit 0 with "Cancelled: nothing was deleted." —
+# while EOF (no answer) keeps the non-tty refusal, non-zero, on its own
+# line after the "[y/N] " prompt.
+
+@test "declining the --force prompt cancels with exit 0 (issue #288)" {
+  local victim rc answer
+  victim="$(_victim decline.txt)"
+  for answer in 'n\n' '\n' 'no\n'; do
+    rc=0
+    # shellcheck disable=SC2059
+    printf "$answer" | env -u MDOCTOR_ASSUME_YES HOME="$TMPHOME" ./mdoctor clean --force -m trash \
+      >"$TMPHOME/decline.out" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || { cat "$TMPHOME/decline.out"; fail "decline exited $rc"; }
+    assert_contains "$TMPHOME/decline.out" "Cancelled: nothing was deleted."
+    assert_not_contains "$TMPHOME/decline.out" "Refusing --force"
+    assert_not_contains "$TMPHOME/decline.out" "finished with errors"
+    assert_file_exists "$victim"
+  done
+
+  # The full engine: same cancel, exit 0, nothing run.
+  rc=0
+  printf 'n\n' | env -u MDOCTOR_ASSUME_YES HOME="$TMPHOME" ./cleanup.sh --force \
+    >"$TMPHOME/decline_full.out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { cat "$TMPHOME/decline_full.out"; fail "full decline exited $rc"; }
+  assert_contains "$TMPHOME/decline_full.out" "Cancelled: nothing was deleted."
+  assert_not_contains "$TMPHOME/decline_full.out" "Starting cleanup"
+  assert_file_exists "$victim"
+}
+
+@test "EOF at the --force prompt refuses non-zero on its own line (issue #288)" {
+  local victim rc=0
+  victim="$(_victim eof.txt)"
+  env -u MDOCTOR_ASSUME_YES HOME="$TMPHOME" ./mdoctor clean --force -m trash </dev/null \
+    >"$TMPHOME/eof.out" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$TMPHOME/eof.out"; fail "EOF refusal exited $rc"; }
+  assert_contains "$TMPHOME/eof.out" "Refusing --force on a non-tty"
+  assert_not_contains "$TMPHOME/eof.out" "[y/N] Refusing"
+  assert_not_contains "$TMPHOME/eof.out" "Cancelled"
+  grep -q '^Refusing --force' "$TMPHOME/eof.out" || { cat "$TMPHOME/eof.out"; fail "refusal not on its own line"; }
+  assert_file_exists "$victim"
+}
+
+@test "confirm_destructive_execution: decline returns MDOCTOR_RC_CANCELLED, EOF returns 1 (issue #288)" {
+  local out
+  out="$(bash -c 'source lib/constants.sh; source lib/common.sh
+    MDOCTOR_ASSUME_YES=false
+    printf "n\n" | { confirm_destructive_execution t 2>/dev/null; echo "n=$?"; }
+    printf "" | { confirm_destructive_execution t 2>/dev/null; echo "eof=$?"; }
+    printf "y" | { confirm_destructive_execution t 2>/dev/null; echo "y=$?"; }
+    echo "code=$MDOCTOR_RC_CANCELLED"')"
+  case "$out" in *"n=10"*) ;; *) fail "decline: $out" ;; esac
+  case "$out" in *"eof=1"*) ;; *) fail "EOF: $out" ;; esac
+  case "$out" in *"y=0"*) ;; *) fail "yes without newline: $out" ;; esac
+  case "$out" in *"code=10"*) ;; *) fail "constant: $out" ;; esac
+}

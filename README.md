@@ -183,7 +183,8 @@ mdoctor clean --force
 `-m` takes one module per run; use `-i` to pick several.
 
 Force mode prints a pre-flight summary of touched targets, then asks
-`Proceed with deletion? [y/N]` — only an explicit `y` proceeds. For
+`Proceed with deletion? [y/N]` — only an explicit `y` proceeds; `n` or
+Enter cancels ("Cancelled: nothing was deleted.", exit 0). For
 non-interactive runs, `mdoctor clean --force --yes` (or `-y`, or the
 equivalent `MDOCTOR_ASSUME_YES=true`) skips the prompt; with it there is
 no confirmation and `--force` deletes immediately after the summary.

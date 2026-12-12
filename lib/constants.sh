@@ -227,6 +227,12 @@ export MDOCTOR_SIZE_ERR_FAILED=1
 # is_truthy unrecognized-value code (issue #86): warns and fails closed.
 export MDOCTOR_TRUTHY_RC_UNSET=2
 
+# confirm_destructive_execution: the user answered the y/N prompt with
+# anything but yes (issue #288). Distinct from 1 (refused: no answer on a
+# non-tty / EOF) and from the safety error codes (21-26), so callers can
+# report a deliberate cancel as success.
+export MDOCTOR_RC_CANCELLED=10
+
 ########################################
 # DIAGNOSE THRESHOLDS (env-overridable)
 ########################################

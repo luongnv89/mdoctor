@@ -15,8 +15,9 @@ mdoctor cleanup uses multiple safety layers:
      estimates. The summary is informational only — it is not a
      review-then-approve step.
    - After the summary, a `Proceed with deletion? [y/N]` prompt is the
-     approval gate: only an explicit `y` proceeds; anything else aborts
-     with no files deleted.
+     approval gate: only an explicit `y` proceeds. Any other answer (`n`,
+     Enter) cancels with no files deleted and exit 0 ("Cancelled: nothing
+     was deleted."); no answer at all (EOF) refuses with exit 1.
    - `--yes` (`-y`) or `MDOCTOR_ASSUME_YES=true` skips the prompt
      (automation/CI). With either there is no confirmation — `--force`
      deletes immediately after the summary.
