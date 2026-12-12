@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `mdoctor clean` and `./cleanup.sh` reject `--dry-run` together with `--force` (either order) with "Use either --dry-run or --force, not both." and exit 1, and `mdoctor clean` rejects a repeated `-m`; both used to resolve last-wins, so `clean -n -f` deleted (#288)
+- Answering `n` (or Enter) at the `--force` confirmation prompt is a cancel: "Cancelled: nothing was deleted." and exit 0. No answer at all (EOF) still refuses with exit 1, now on its own line after the prompt. `clean -i --force` reports an all-declined run as "Interactive cleanup cancelled", never "finished with errors" (#288)
+
+### Fixed
+- A cleanup whitelist that exists but cannot be read (unreadable, a directory) fails closed: `--force` refuses to run before the pre-flight (`--yes` does not bypass it) instead of treating it as empty and deleting protected paths; the raw "Is a directory" bash error and the doubled warning are gone, and a dry-run previews with one warning (#288)
+- The apt module names what `apt-get autoremove -y` would uninstall: "would remove package: <name>" in dry-run and "apt autoremove: N package(s): …" in the force pre-flight. Autoremove runs only when that list is non-empty and never after a failed simulation; `apt-get clean`/`autoclean` run only when the archives dir holds `.deb` files, so an empty cache is 0 changes and ~0 KB (#288)
+- Force pre-flights no longer list absent targets as "(could not determine)"; they print "N target(s) not present (skipped)" (#288)
+- The dry-run header names the whitelist file in effect and its entry count (#288)
+- `clean -m dev_caches` names a configured `INCLUDE_PATH` that does not exist, and its node_modules summary says "would be removed" in dry-run with a correct singular/plural (#288)
+- `clean -m downloads` lists each large file with its size, a total and an empty-state line, and says `--force` has no effect on this report-only module (#288)
+- "No modules selected. Cancelled." from `clean -i` goes to stderr with the menu (#288)
+
 ## [4.0.0] - 2026-12-12
 
 ### Added
