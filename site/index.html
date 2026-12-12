@@ -301,8 +301,8 @@ Score <strong>82/100</strong> <span class="dim">→ report saved to /tmp/mdoctor
     <h2 class="title">One CLI: check, clean, fix, benchmark</h2>
     <p class="lead">mdoctor runs read-only health checks, previews cleanup in dry-run, prints fixes with a [DRY RUN] prefix, and measures disk, network, and CPU. Pure Bash, so you can read every line it will run.</p>
     <div class="grid grid-2">
-      <div class="card"><span class="tag">Outcome</span><h3>See system health as a score</h3><p>0–100 with warnings, a markdown report in /tmp, and history that flags drops such as 92 → 64 since the last run.</p></div>
-      <div class="card"><span class="tag">Outcome</span><h3>Preview before anything is removed</h3><p>mdoctor clean lists bytes per target first. Force mode prints a pre-flight summary and asks Proceed with deletion? [y/N].</p></div>
+      <div class="card"><span class="tag">Outcome</span><h3>See system health as a score</h3><p>0–100 on a score meter, a needs-attention table and suggested next steps, a markdown report in /tmp, and history that flags drops such as 92 → 64 since the last run.</p></div>
+      <div class="card"><span class="tag">Outcome</span><h3>Preview before anything is removed</h3><p>mdoctor clean lists bytes per target first. mdoctor clean -m reclaim lists old git worktrees, stopped Docker containers, and unused images with sizes before removing any. Force mode prints a pre-flight summary and asks Proceed with deletion? [y/N].</p></div>
       <div class="card"><span class="tag">Outcome</span><h3>Fix with copy-paste confidence</h3><p>mdoctor fix dns, fix apt, fix wifi, and 7 more print exact commands first. Diagnose correlates CPU, memory, disk I/O, swap, and zombies into a prioritized remedy list.</p></div>
       <div class="card"><span class="tag">Outcome</span><h3>Automate without a daemon</h3><p>mdoctor check --json pipes into your scripts. Benchmarks pin network to one HTTPS host you can override with MDOCTOR_BENCH_HOST.</p></div>
     </div>
@@ -362,7 +362,7 @@ mdoctor check</pre>
     <h2 class="title">Open source, auditable by design</h2>
     <p class="lead">mdoctor is MIT-licensed, and every claim on this page links into the repo — browse the modules, the safety model, and the hermetic suite below.</p>
     <div class="grid grid-3">
-      <div class="card"><span class="tag">Fact</span><h3>18 shared libraries</h3><p>Platform detection, safety validators, JSON output, history, and benchmarks live in lib/ for review.</p></div>
+      <div class="card"><span class="tag">Fact</span><h3>21 shared libraries</h3><p>Platform detection, safety validators, terminal UI, JSON output, history, and benchmarks live in lib/ for review.</p></div>
       <div class="card"><span class="tag">Fact</span><h3>Hermetic test suite</h3><p>./tests/run.sh stubs docker, apt-get, and sudo, so the regression suite runs safely on a dev machine.</p></div>
       <div class="card"><span class="tag">Fact</span><h3>Bash 3.2 floor</h3><p>macOS system Bash compatible. ./scripts/check_bash32.sh blocks Bash 4+ constructs in CI.</p></div>
     </div>
@@ -390,7 +390,7 @@ mdoctor check</pre>
       <details class="faq"><summary>How do I avoid accidental deletion?</summary><p>Stay on the default: mdoctor clean runs in dry-run and lists what would go. Deletion needs --force plus an explicit y, or MDOCTOR_ASSUME_YES=true for scripts. Piping from a non-tty without that variable refuses outright.</p></details>
       <details class="faq"><summary>Which systems are supported?</summary><p>macOS, Debian-family Linux (Ubuntu, Pop!_OS, Mint, Raspbian) and Arch-family Linux (Omarchy, Arch, EndeavourOS, Manjaro, CachyOS). Modules gate on lib/platform.sh predicates, never on raw uname checks.</p></details>
       <details class="faq"><summary>What does it need installed?</summary><p>Bash 3.2 or newer, git on Linux for install, and standard system tools. No vendored dependencies and no build step.</p></details>
-      <details class="faq"><summary>Can I target one thing instead of everything?</summary><p>Yes. mdoctor check -m battery, mdoctor clean -m trash, mdoctor fix dns, and mdoctor list for the live module set on your OS.</p></details>
+      <details class="faq"><summary>Can I target one thing instead of everything?</summary><p>Yes. mdoctor check -m battery, mdoctor clean -m trash, mdoctor clean -m reclaim, mdoctor fix dns, and mdoctor list for the live module set on your OS. Add --no-color for plain output.</p></details>
       <details class="faq"><summary>How do I remove it?</summary><p>Run the uninstaller or delete two paths: the install dir (~/.mdoctor by default) and the binary link (/usr/local/bin/mdoctor). Custom prefixes use MDOCTOR_INSTALL_DIR and MDOCTOR_BIN_LINK.</p></details>
     </div>
   </div>

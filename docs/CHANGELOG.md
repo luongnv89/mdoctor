@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-12
+
 ### Added
 - Styled terminal output (`lib/ui.sh`, btop-inspired): on a terminal every command draws boxes, tables, meters and colored status glyphs wrapped to the width. `check` opens with a header box and ends with a health box (score meter, ok/warn/fail/info counts), a "needs attention" table and a next-steps box; `diagnose` ends with a diagnosis box; help is restyled with colored risk badges. `clean` opens with a box naming the mode (`DRY-RUN` / `FORCE`), condenses each log line to a glyph and a few words (`→ would run: …`, `→ would remove: …`, `✓ removed: …`), and ends with a per-module table (changes, failed and skipped targets) and a summary box (estimate or space freed, disk-use meter, log file); `fix` prints `→ would run:` lines between a mode box and a summary (per-target table for `fix all`); `info` shows disk and memory meters and a tools table; `list` prints one table per module type; `history` a table with a trend sparkline; `benchmark` numbered section rules and a results table; `update` a header box and status glyph lines. Errors print as `✗ error: …` when stderr is a terminal. Piped and redirected output stays plain text with no escape codes, and its content never depends on the width; `--json` is always plain
 - Global `--no-color` flag (any command, before or after it) and `FORCE_COLOR=1` (styled output even when piped; `NO_COLOR` wins). `COLUMNS=N` sets the styled layout width. Outside a UTF-8 locale the boxes, meters and glyphs fall back to ASCII
@@ -13,13 +15,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `reclaim` cleanup module (`mdoctor clean -m reclaim [--force]`, opt-in, never part of a full `clean`; `clean -i` `all` skips it) (#280): one scan of the git worktrees the `worktrees` module would remove, stopped or never-started Docker containers, and Docker images no remaining container uses. It lists each item with its size, per-category subtotals and a total. `--force` removes only listed items that a fresh scan still reports: containers first, then images, with `docker container rm` / `docker image rm` and never `-f` (by full ID; an image with more than one tag goes by its `repo:tag` references, which Docker requires). It then reports "Reclaimed (sum of removed items)" next to the df-based footer. When Docker is not installed or the daemon is down, the Docker categories are skipped with a notice and the worktrees still run. Running containers and volumes are never touched
 
 ### Changed
-- `mdoctor list` piped or redirected prints one tab-separated record per module with no header: `type  name  risk  category  description` (type `check`/`cleanup`/`diagnose`/`fix`, risk without brackets). Scripts that parsed the `Check Modules (N …)` headings or the `[RISK]` columns need updating
-- `mdoctor history` piped or redirected prints one tab-separated record per run, oldest first, with no header: `timestamp  score  trend  rating  warnings  failures` (trend `up`/`down`/`same`, `-` on the first row). "No history yet" and the score-regression warning go to stderr, so stdout holds only records
-- Plain (piped) check, fix and clean output marks status with `[ok]`, `[warn]`, `[FAIL]` and `[info]` instead of emoji, so grep and column alignment no longer depend on emoji widths
+- **Breaking:** `mdoctor list` piped or redirected prints one tab-separated record per module with no header: `type  name  risk  category  description` (type `check`/`cleanup`/`diagnose`/`fix`, risk without brackets). Scripts that parsed the `Check Modules (N …)` headings or the `[RISK]` columns need updating
+- **Breaking:** `mdoctor history` piped or redirected prints one tab-separated record per run, oldest first, with no header: `timestamp  score  trend  rating  warnings  failures` (trend `up`/`down`/`same`, `-` on the first row). "No history yet" and the score-regression warning go to stderr, so stdout holds only records
+- **Breaking:** Plain (piped) check, fix and clean output marks status with `[ok]`, `[warn]`, `[FAIL]` and `[info]` instead of emoji, so grep and column alignment no longer depend on emoji widths
+- CI and tooling (#285): pre-commit hooks and CI quality gates tuned (test lanes no longer wait on Lint, PR hooks run over the PR diff, only superseded PR runs are cancelled, pre-commit and kcov caches), and a new Code analysis workflow (gitleaks full-history scan, zizmor workflow audit, Semgrep on PRs); `AGENTS.md` and IDD config added
+- Agent-instruction rules replaced with lint and test checks, and restated prose pruned from the agent docs (#283)
+- The log-timestamp performance test times the timestamp helper alone, with a re-mirrored calibration (#275, #282)
 
 ### Fixed
 - `mdoctor info` no longer prints a tool's raw error as its version: on macOS without a JDK the `/usr/bin/java` stub showed "The operation couldn't be completed. Unable to locate a Java Runtime."; it now reads `stub only (no Java runtime installed)`, and any other failing version probe reads `installed (version check failed, exit N)`
 - The full `check` step counter counts check modules only (`[1/20]`), not every registered module type (`[1/41]`)
+
 
 ## [3.3.0] - 2026-12-09
 
