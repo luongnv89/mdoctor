@@ -392,6 +392,10 @@ main() {
   local _run_mode="dry-run"
   if [ "$_dry_rc" -eq 1 ]; then
     _run_mode="force"
+    # Issue #288: an unusable whitelist refuses the forced run before the
+    # pre-flight, MDOCTOR_PREFLIGHT_ONLY and the confirmation prompt
+    # (--yes cannot bypass it).
+    cleanup_whitelist_force_gate || exit 1
     cleanup_force_preflight_summary
     # Pre-flight-only early exit (Task 0.1): lets the force test assert
     # on the pre-flight summary without executing any destructive step.
@@ -416,6 +420,11 @@ main() {
     log_to_file "========== Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name)) =========="
   else
     header "Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name))"
+    # Issue #288 (clean-safety-7): the dry-run start names the whitelist
+    # in effect (the force pre-flight already does).
+    if [ "$_dry_rc" -ne 1 ]; then
+      cleanup_whitelist_summary
+    fi
   fi
 
   # Per-module accumulator (Task 9.3): a failing module must not abort its

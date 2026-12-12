@@ -112,6 +112,13 @@ history_prune() {
     return 0
   fi
 
+  # Issue #288: a whitelist that exists but cannot be read may protect
+  # history entries we cannot see — skip pruning rather than guess.
+  if declare -f cleanup_whitelist_state >/dev/null 2>&1 &&
+    ! cleanup_whitelist_state >/dev/null 2>&1; then
+    return 0
+  fi
+
   local whitelist_active=false
   if declare -f is_whitelisted_cleanup_path >/dev/null 2>&1 &&
     { [ -f "${MDOCTOR_CLEANUP_WHITELIST_FILE:-}" ] ||

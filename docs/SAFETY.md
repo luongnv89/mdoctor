@@ -179,6 +179,12 @@ Rules:
   anywhere else in the path stays literal and will not match
 - Exact path protects itself + descendants
 - `/*` protects the base path itself + descendants under it
+- `MDOCTOR_CLEANUP_WHITELIST_FILE` points mdoctor at another file. An
+  absent file is an empty whitelist. A path that exists but cannot be
+  read as a whitelist (unreadable, a directory, not a regular file) fails
+  closed: `--force` refuses to run (exit 1, before the pre-flight; `--yes`
+  does not bypass it) and a dry-run previews with one warning. The
+  dry-run header names the file in effect and its entry count
 
 ### Cleanup scope (dev_caches node_modules scan, worktrees repo scan)
 

@@ -175,6 +175,9 @@ run_single_cleanup_module() {
   fi
 
   if is_truthy "$selected_force" && ! is_truthy "$_report_only"; then
+    # Issue #288: an unusable whitelist refuses the forced run before the
+    # pre-flight and the confirmation prompt (--yes cannot bypass it).
+    cleanup_whitelist_force_gate || return 1
     export DRY_RUN=false
     cmd_clean_preflight_summary_module "$selected_module" "$summary_days"
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
@@ -199,6 +202,13 @@ run_single_cleanup_module() {
   fi
   if declare -f ensure_cleanup_scope_file >/dev/null 2>&1; then
     ensure_cleanup_scope_file
+  fi
+  # Issue #288 (clean-safety-7): the plain dry-run header names the
+  # whitelist in effect — printed after ensure_cleanup_whitelist_file so a
+  # freshly created file is not reported "not present".
+  if ! is_truthy "$_styled" && ! is_truthy "$selected_force" &&
+     ! is_truthy "$_report_only" && declare -f cleanup_whitelist_summary >/dev/null 2>&1; then
+    cleanup_whitelist_summary
   fi
 
   # Disk-delta baseline for the force-mode closing summary (issue #106):
