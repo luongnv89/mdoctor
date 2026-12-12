@@ -80,7 +80,7 @@ check_hardware() {
   else
     # Linux: /proc/cpuinfo, /proc/meminfo, /sys/class/thermal
     local cpu_model
-    cpu_model=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null || echo "Unknown")
+    cpu_model=$(platform_cpu_name)
     status_info "CPU: ${cpu_model}"
 
     local physical_cores logical_cores

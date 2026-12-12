@@ -50,7 +50,7 @@ usage() {
 # Colors only on a tty and only when the caller has not opted out —
 # NO_COLOR / MDOCTOR_NO_COLOR set to a non-empty value disables them
 # (issue #108, same convention as init_colors in lib/common.sh).
-if command -v tput >/dev/null 2>&1 && [ -t 1 ] \
+if command -v tput >/dev/null 2>&1 && [ -t 1 ] && tput setaf 1 >/dev/null 2>&1 \
   && [ -z "${NO_COLOR:-}" ] && [ -z "${MDOCTOR_NO_COLOR:-}" ]; then
   RED="$(tput setaf 1)"
   GREEN="$(tput setaf 2)"
@@ -261,6 +261,34 @@ if [ "$_install_dir_norm" = "/" ] \
 fi
 unset _install_dir_norm _install_home_norm
 
+BIN_LINK="${BIN_DIR}/${BINARY_NAME}"
+if [ -n "${MDOCTOR_BIN_DIR:-}" ] || [ -n "${MDOCTOR_BINARY_NAME:-}" ]; then
+  # Overrides are in play: print the exact command and confirm (Task 4.2).
+  # Runs in pre-flight, before any clone, so a refusal leaves nothing
+  # half-installed.
+  echo "  ln -s \"${INSTALL_DIR}/mdoctor\" \"${BIN_LINK}\""
+  # Confirmation mirrors the cleanup gate (Task 0.5 semantics): an
+  # explicit y proceeds (tty or pipe); anything else aborts, and a
+  # non-tty without an answer names the skip flag.
+  if [ "${MDOCTOR_ASSUME_YES:-false}" != true ]; then
+    if [ -t 0 ]; then
+      printf 'Create this symlink? [y/N] ' >&2
+    fi
+    answer=""
+    IFS= read -r answer || answer=""
+    case "$answer" in
+      [yY]|[yY][eE][sS]) ;;
+      *)
+        if [ -t 0 ]; then
+          fail "Aborted: symlink not created."
+        else
+          fail "Refusing to create symlink on a non-tty without MDOCTOR_ASSUME_YES=true."
+        fi
+        ;;
+    esac
+  fi
+fi
+
 ########################################
 # Banner
 ########################################
@@ -364,7 +392,17 @@ if [ -d "$INSTALL_DIR" ] \
   && { [ -f "${INSTALL_DIR}/mdoctor" ] \
     || [ "$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null)" = "$REPO_URL" ]; }; then
   info "Existing installation found at ${INSTALL_DIR}"
-  if git -C "$INSTALL_DIR" describe --tags --exact-match >/dev/null 2>&1; then
+  if [ "$CHANNEL" = "main" ] \
+    && [ "$(git -C "$INSTALL_DIR" symbolic-ref -q --short HEAD 2>/dev/null)" != "main" ]; then
+    # Channel switch (or a tag-pinned checkout): track the main branch head.
+    info "Channel main: switching to branch head from ${REPO_URL}..."
+    reseed_checkout_in_place || move_aside_and_clone
+  elif [ "$CHANNEL" = "stable" ] \
+    && ! git -C "$INSTALL_DIR" describe --tags --exact-match >/dev/null 2>&1; then
+    # Branch checkout re-installed on stable: move to the latest release tag.
+    info "Channel stable: switching to the latest release tag..."
+    reseed_checkout_in_place || move_aside_and_clone
+  elif [ "$CHANNEL" = "stable" ]; then
     # Tag-pinned install (Task 4.1): move to the newest verified tag.
     info "Tag-pinned install detected — checking for newer release tags..."
     git -C "$INSTALL_DIR" fetch --tags --quiet origin 2>/dev/null || warn "Could not fetch tags."
@@ -410,32 +448,6 @@ fi
 # Create symlink (Task 4.2: validated overrides, confirmed, no clobber)
 # (Override values were validated up front in pre-flight; see above.)
 info "Creating symlink: ${BIN_DIR}/${BINARY_NAME} -> ${INSTALL_DIR}/mdoctor"
-
-BIN_LINK="${BIN_DIR}/${BINARY_NAME}"
-if [ -n "${MDOCTOR_BIN_DIR:-}" ] || [ -n "${MDOCTOR_BINARY_NAME:-}" ]; then
-  # Overrides are in play: print the exact command and confirm (Task 4.2).
-  echo "  ln -s \"${INSTALL_DIR}/mdoctor\" \"${BIN_LINK}\""
-  # Confirmation mirrors the cleanup gate (Task 0.5 semantics): an
-  # explicit y proceeds (tty or pipe); anything else aborts, and a
-  # non-tty without an answer names the skip flag.
-  if [ "${MDOCTOR_ASSUME_YES:-false}" != true ]; then
-    if [ -t 0 ]; then
-      printf 'Create this symlink? [y/N] ' >&2
-    fi
-    answer=""
-    IFS= read -r answer || answer=""
-    case "$answer" in
-      [yY]|[yY][eE][sS]) ;;
-      *)
-        if [ -t 0 ]; then
-          fail "Aborted: symlink not created."
-        else
-          fail "Refusing to create symlink on a non-tty without MDOCTOR_ASSUME_YES=true."
-        fi
-        ;;
-    esac
-  fi
-fi
 
 # Refuse to clobber anything that is not mdoctor's own symlink (Task 4.2):
 # a previous mdoctor link is replaced, anything else aborts the install.

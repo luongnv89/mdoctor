@@ -338,6 +338,25 @@ EOF
   assert_contains "$TEST_BASE/ordered.txt" "third-fail"
 }
 
+@test "spinner: plain non-UTF-8 run wipes the frame and draws ASCII glyphs" {
+  # No erase-to-eol without styling, so the frame must be blanked with
+  # spaces before a status line; outside UTF-8 the glyphs are ASCII.
+  LC_ALL=C MDOCTOR_SPINNER_FORCE=1 bash -c '
+    source "'"$ROOT_DIR"'/lib/common.sh"
+    source "'"$ROOT_DIR"'/lib/logging.sh"
+    init_colors
+    progress_start "plainlabel"
+    status_ok "first-ok"
+    progress_stop
+  ' 2>/dev/null > "$TEST_BASE/plain.raw"
+  grep -qF -- "[--------------------]   0% plainlabel" "$TEST_BASE/plain.raw" \
+    || fail "no ASCII progress frame: $(od -c "$TEST_BASE/plain.raw" | head -20)"
+  LC_ALL=C grep -q $'\342' "$TEST_BASE/plain.raw" && fail "non-ASCII spinner/bar byte under LC_ALL=C"
+  tr "\r" "\n" < "$TEST_BASE/plain.raw" \
+    | awk '/first-ok/ { exit (prev ~ /^ +$/ && length(prev) >= 30) ? 0 : 1 } { prev = $0 } END { }' \
+    || fail "frame not wiped before the status line: $(od -c "$TEST_BASE/plain.raw" | head -20)"
+}
+
 @test "spinner: command-substitution capture is not stolen by the worker" {
   # Inside $(), BASHPID != $$ — the emit path must fall back to a plain
   # echo so the caller captures the line (old semantics preserved).

@@ -125,10 +125,23 @@ check_one_shell_file() {
   # Bash 3.2-safe regex in a variable: [[ =~ ]] runs in-shell, so the
   # per-line scan forks nothing (issue #98 — was echo|grep -q per line).
   local source_re='^[[:space:]]*(source|\.)[[:space:]]+'
+  # A source inside `if/elif [ -f X ]` (stock Debian/Ubuntu .bashrc) only
+  # runs when X exists, so a missing X there is not a defect.
+  local guard_re='^[[:space:]]*(if|elif)[[:space:]]+(\[\[?|test)[[:space:]]+-[efrs][[:space:]]+([^];[:space:]]+)'
+  local fi_re='^[[:space:]]*fi([[:space:];]|$)'
+  local guard=""
   while IFS= read -r line; do
     case "$line" in
       \#*|"") continue ;;
     esac
+
+    if [[ "$line" =~ $guard_re ]]; then
+      guard="${BASH_REMATCH[3]}"
+      guard="${guard#[\"\']}"
+      guard="${guard%[\"\']}"
+    elif [[ "$line" =~ $fi_re ]]; then
+      guard=""
+    fi
 
     if [[ "$line" =~ $source_re ]]; then
       local target expanded
@@ -155,6 +168,10 @@ check_one_shell_file() {
       # Expand shell variables first (e.g. $ZSH, $NVM_DIR, $HOME).
       # SAFE: env-value substitution only — no eval, so command
       # substitution in the audited file can never execute.
+      if [ -n "$guard" ] && [ "$target" = "$guard" ]; then
+        continue
+      fi
+
       local expanded_raw
       expanded_raw="$(expand_source_target_vars "$target")"
 

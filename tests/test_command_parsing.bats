@@ -48,6 +48,28 @@ teardown_file() {
   assert_contains "$TEST_TMP/fix_bad_option.txt" "Unknown option"
 }
 
+@test "check --json with an unknown module leaves stdout empty" {
+  local rc=0
+  ./mdoctor check --json -m nosuchmodule >"$TEST_TMP/check_json_bad.out" 2>"$TEST_TMP/check_json_bad.err" || rc=$?
+  [ "$rc" -ne 0 ] || fail "Expected non-zero exit for unknown module"
+  [ ! -s "$TEST_TMP/check_json_bad.out" ] || fail "stdout not empty: $(cat "$TEST_TMP/check_json_bad.out")"
+  assert_contains "$TEST_TMP/check_json_bad.err" "Unknown check module"
+}
+
+@test "macOS-only check and clean modules say macOS-only on Linux" {
+  if [ "$(uname -s)" != "Linux" ]; then
+    skip "Linux-only gate check"
+  fi
+  local rc=0
+  ./mdoctor check -m homebrew >"$TEST_TMP/check_brew_linux.txt" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "Expected non-zero exit for check -m homebrew on Linux"
+  assert_contains "$TEST_TMP/check_brew_linux.txt" "macOS-only"
+  rc=0
+  ./mdoctor clean -m xcode >"$TEST_TMP/clean_xcode_linux.txt" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "Expected non-zero exit for clean -m xcode on Linux"
+  assert_contains "$TEST_TMP/clean_xcode_linux.txt" "macOS-only"
+}
+
 @test "macOS-only fix target refuses on Linux before any module code runs" {
   # Task 1.2: chown is never invoked (stub PATH records argv).
   if [ "$(uname -s)" != "Linux" ]; then
@@ -170,6 +192,13 @@ teardown_file() {
   assert_contains "$TEST_TMP/history_bogus.txt" "Invalid count"
   assert_not_contains "$TEST_TMP/history_bogus.txt" "unbound variable"
 
+  for n in -1 0 00; do
+    rc=0
+    ./mdoctor history "$n" >"$TEST_TMP/history_bad_n.txt" 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'history $n'"
+    assert_contains "$TEST_TMP/history_bad_n.txt" "Invalid count"
+  done
+
   rc=0
   ./mdoctor history 5 3 >"$TEST_TMP/history_extra.txt" 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'history 5 3'"
@@ -212,6 +241,15 @@ teardown_file() {
     assert_not_contains "$TEST_TMP/history_octal_${n}.txt" "unbound variable"
   done
 
+  # Huge counts must show every row, not overflow (bad subscript / wrap).
+  for n in 9223372036854775808 18446744073709551615; do
+    local rc=0
+    HOME="$TEST_TMP/home-octal" ./mdoctor history "$n" >"$TEST_TMP/history_huge.txt" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || fail "Expected exit 0 for 'history $n', got $rc"
+    [ "$(grep -c '^2026-09-15T' "$TEST_TMP/history_huge.txt")" -eq 3 ] \
+      || fail "Expected 3 history records for 'history $n'"
+  done
+
   # Leading-zero counts must render exactly like their decimal forms.
   local rc=0
   HOME="$TEST_TMP/home-octal" ./mdoctor history 8 >"$TEST_TMP/history_8.txt" 2>&1 || rc=$?
@@ -238,6 +276,16 @@ teardown_file() {
     assert_contains "$TEST_TMP/${cmd}_h.txt" "Unknown option"
     assert_not_contains "$TEST_TMP/${cmd}_h.txt" "unbound variable"
   done
+}
+
+@test "help <command> shows that command's --help page" {
+  for cmd in check clean fix diagnose update; do
+    ./mdoctor "$cmd" --help >"$TEST_TMP/${cmd}_flag.txt" 2>&1
+    ./mdoctor help "$cmd" >"$TEST_TMP/${cmd}_topic.txt" 2>&1 || fail "help $cmd exited non-zero"
+    cmp -s "$TEST_TMP/${cmd}_flag.txt" "$TEST_TMP/${cmd}_topic.txt" || fail "help $cmd differs from $cmd --help"
+  done
+  ./mdoctor help help >"$TEST_TMP/help_help.txt" 2>&1 || fail "help help exited non-zero"
+  assert_contains "$TEST_TMP/help_help.txt" "Usage"
 }
 
 @test "apt is accepted on Debian Linux and listed in help and error text" {

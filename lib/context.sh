@@ -80,3 +80,21 @@ mdoctor_context_init() {
   _MDOCTOR_CONTEXT_READY=true
   export _MDOCTOR_CONTEXT_READY
 }
+
+# mdoctor_validate_days_env — DAYS_OLD_OVERRIDE / DAYS_OLD_NODE_MODULES
+# feed find -mtime +N: a non-integer breaks the scan and a negative
+# selects every file, so anything but a whole number is refused (rc 2).
+mdoctor_validate_days_env() {
+  local _name _v
+  for _name in DAYS_OLD_OVERRIDE DAYS_OLD_NODE_MODULES; do
+    _v="${!_name:-}"
+    case "$_v" in
+      '') ;;
+      *[!0-9]*)
+        printf "Error: %s must be a whole number of days (got '%s')\n" "$_name" "$_v" >&2
+        return 2
+        ;;
+    esac
+  done
+  return 0
+}

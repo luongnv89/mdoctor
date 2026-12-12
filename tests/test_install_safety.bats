@@ -92,6 +92,41 @@ teardown_file() {
   assert_file_exists "$TMPHOME/fake-install2/mdoctor"
 }
 
+@test "uninstall --help prints usage and removes nothing; unknown flags fail" {
+  mkdir -p "$TMPHOME/help-install/.git"
+  echo "fake" > "$TMPHOME/help-install/mdoctor"
+  MDOCTOR_INSTALL_DIR="$TMPHOME/help-install" MDOCTOR_BIN_LINK="$TMPHOME/no-link" \
+    MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./uninstall.sh --help >"$TMPHOME/help.out" 2>&1
+  assert_contains "$TMPHOME/help.out" "MDOCTOR_BIN_LINK"
+  assert_file_exists "$TMPHOME/help-install/mdoctor"
+  local rc=0
+  MDOCTOR_INSTALL_DIR="$TMPHOME/help-install" MDOCTOR_BIN_LINK="$TMPHOME/no-link" \
+    MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./uninstall.sh --bogus >"$TMPHOME/bogus.out" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "Expected an unknown flag to fail"
+  assert_file_exists "$TMPHOME/help-install/mdoctor"
+}
+
+@test "uninstall leaves a symlink that points to another install" {
+  mkdir -p "$TMPHOME/other-install" "$TMPHOME/this-install/.git"
+  echo "fake" > "$TMPHOME/this-install/mdoctor"
+  echo "fake" > "$TMPHOME/other-install/mdoctor"
+  ln -s "$TMPHOME/other-install/mdoctor" "$TMPHOME/other-link"
+  MDOCTOR_INSTALL_DIR="$TMPHOME/this-install" MDOCTOR_BIN_LINK="$TMPHOME/other-link" \
+    MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./uninstall.sh >"$TMPHOME/other.out" 2>&1
+  [ -L "$TMPHOME/other-link" ] || fail "another install's symlink was removed"
+  [ ! -e "$TMPHOME/this-install" ] || fail "install dir was not removed"
+  assert_contains "$TMPHOME/other.out" "Leaving"
+}
+
+@test "uninstall with nothing installed says so instead of claiming success" {
+  MDOCTOR_INSTALL_DIR="$TMPHOME/gone" MDOCTOR_BIN_LINK="$TMPHOME/no-link" \
+    MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./uninstall.sh >"$TMPHOME/gone.out" 2>&1
+  assert_contains "$TMPHOME/gone.out" "Nothing to uninstall"
+  if grep -q "has been uninstalled" "$TMPHOME/gone.out"; then
+    fail "claimed success with nothing installed"
+  fi
+}
+
 @test "install refuses HOME as install dir and removes nothing" {
   local rc=0
   MDOCTOR_SKIP_PLATFORM_CHECK=true MDOCTOR_INSTALL_DIR="$TMPHOME" HOME="$TMPHOME" \

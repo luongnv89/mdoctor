@@ -19,7 +19,7 @@ check_system() {
 
   local uname_arch uptime_str
   uname_arch=$(uname -m 2>/dev/null || echo "Unknown")
-  uptime_str=$(uptime | sed 's/.*up *//; s/, *[0-9]* user.*//')
+  uptime_str=$(platform_uptime)
 
   if is_macos; then
     local product_name product_version build

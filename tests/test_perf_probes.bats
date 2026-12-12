@@ -432,3 +432,35 @@ EOF
   strip_ansi "$TEST_TMP/probe_contention_healthy.raw.txt" >"$TEST_TMP/probe_contention_healthy.txt"
   assert_not_contains "$TEST_TMP/probe_contention_healthy.txt" "contention:"
 }
+
+@test "diagnose top-CPU list skips the ps header when ps lists few processes" {
+  # A host with 10 or fewer processes once let the "PID %CPU COMMAND"
+  # header reach the (( )) test ("%CPU: syntax error") and printed no rows.
+  mkdir -p "$TEST_TMP/fewbin"
+  cp "$TEST_TMP/stubbin/"* "$TEST_TMP/fewbin/"
+  cat >"$TEST_TMP/fewbin/ps" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *"%cpu"*) printf 'PID %%CPU COMMAND\n201 3.5 bash\n202 0.0 sleep\n' ;;
+  *"ppid"*) printf 'PID PPID STAT COMMAND\n' ;;
+  *"rss"*) printf 'PID RSS COMMAND\n201 1024 bash\n' ;;
+  *) printf 'STAT\nS\n' ;;
+esac
+EOF
+  chmod +x "$TEST_TMP/fewbin/ps"
+  env DIAG_LOADAVG="99.0" DIAG_CORES="2" DIAG_MEM_PCT="85" \
+    DIAG_MEM_AVAIL_PCT="80" DIAG_MEM_PRESSURE_LEVEL="1" \
+    DIAG_DISK_PCT="20" DIAG_SWAP_PCT="0" DIAG_LINUX_IOWAIT_PCT="0" \
+    DIAG_CPU_USER_PCT="10" DIAG_CPU_SYS_PCT="5" \
+    PATH="$TEST_TMP/fewbin:$PATH" \
+    ./mdoctor diagnose >"$TEST_TMP/few.raw.txt" 2>&1
+  strip_ansi "$TEST_TMP/few.raw.txt" >"$TEST_TMP/few.txt"
+  ! grep -q "syntax error" "$TEST_TMP/few.txt" || fail "ps header reached arithmetic"
+  grep -qF "PID 201: 3.5% — bash" "$TEST_TMP/few.txt" || fail "top-CPU rows not listed"
+  grep -qF "PID 202: 0.0% — sleep" "$TEST_TMP/few.txt" || fail "top-CPU rows not listed"
+  ! grep -qF "PID PID" "$TEST_TMP/few.txt" || fail "header row listed as a process"
+  if ! is_macos; then
+    ! grep -q "Activity Monitor" "$TEST_TMP/few.txt" || fail "Linux advice names Activity Monitor"
+    grep -qF "'top' or 'htop'" "$TEST_TMP/few.txt" || fail "Linux advice missing top/htop"
+  fi
+}

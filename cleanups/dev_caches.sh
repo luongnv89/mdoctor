@@ -126,6 +126,35 @@ dev_caches_preview_docker() {
   echo "  - docker system prune -af --volumes (size estimate: n/a) — ONLY with MDOCTOR_ALLOW_DOCKER_PRUNE=true; --volumes deletes named volumes (database data, not just caches)"
 }
 
+# dev_caches_preview_node_modules — pre-flight line and DEV_CACHES_NM_PREVIEW_KB
+# for the stale node_modules clean_dev_caches removes: the same scope dirs
+# and find, minus scope-excluded and whitelisted dirs. Sized through the
+# keyed cache, so the module's own probe is a cache hit. Call bare.
+dev_caches_preview_node_modules() {
+  DEV_CACHES_NM_PREVIEW_KB=0
+  local d nm_dir n=0 wl=false
+  # Read the whitelist only when its file exists (never created here).
+  [ -f "${MDOCTOR_CLEANUP_WHITELIST_FILE:-}" ] && wl=true
+  local find_cmd=(find)
+  if command -v timeout >/dev/null 2>&1; then
+    find_cmd=(timeout "$MDOCTOR_DEV_FIND_TIMEOUT_S" find)
+  fi
+  while IFS= read -r d; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    while IFS= read -r -d '' nm_dir; do
+      cleanup_scope_is_excluded "$nm_dir" && continue
+      if is_truthy "$wl" && { is_whitelisted_cleanup_path "$nm_dir" ||
+         cleanup_whitelist_has_descendant "$nm_dir"; }; then
+        continue
+      fi
+      size_cache_kb "$nm_dir" || continue
+      DEV_CACHES_NM_PREVIEW_KB=$((DEV_CACHES_NM_PREVIEW_KB + MDOCTOR_SIZE_KB))
+      n=$((n + 1))
+    done < <("${find_cmd[@]}" "$d" -maxdepth 5 -type d -name "node_modules" -prune -mtime "+${DAYS_OLD_NODE_MODULES}" -print0 2>/dev/null)
+  done < <(cleanup_scope_get_search_dirs)
+  printf '  - %s (~%s)\n' "Stale node_modules (>${DAYS_OLD_NODE_MODULES}d): ${n} dirs" "$(human_readable_kb "$DEV_CACHES_NM_PREVIEW_KB")"
+}
+
 clean_dev_caches() {
   local rc=0
   header "Developer caches cleanup"
@@ -329,8 +358,12 @@ clean_dev_caches() {
           nm_parent="${nm_parent/#$HOME/~}"
           log "Stale node_modules: ${nm_hr} — ${nm_parent}"
           safe_remove "${nm_dir}" || rc=$?
-          nm_total_kb=$((nm_total_kb + nm_sz))
-          nm_count=$((nm_count + 1))
+          # A whitelisted dir is skipped by safe_remove: not counted.
+          if ! is_whitelisted_cleanup_path "$nm_dir" &&
+             ! cleanup_whitelist_has_descendant "$nm_dir"; then
+            nm_total_kb=$((nm_total_kb + nm_sz))
+            nm_count=$((nm_count + 1))
+          fi
         fi
       done < <("${find_cmd[@]}" "${search_dir}" -maxdepth 5 -type d -name "node_modules" -prune -mtime "+${DAYS_OLD_NODE_MODULES}" -print0 2>/dev/null)
     done

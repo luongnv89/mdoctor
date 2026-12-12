@@ -216,3 +216,12 @@ _run_mode() {
   printf '%s\n' "$out" | grep -qE '(^|[^A-Za-z])0 +1 +2([^0-9]|$)' && fail "cells replaced by file names: $out"
   return 0
 }
+
+@test "styled fix --help: badged and unbadged target rows share one description column" {
+  local out col_badged col_all
+  out="$(FORCE_COLOR=1 COLUMNS=120 "$ROOT_DIR/mdoctor" fix --help 2>&1 | _strip)"
+  col_badged="$(printf '%s\n' "$out" | grep -E '^  dns +\[LOW\]' | sed -E 's/(^  dns +\[LOW\] +).*/\1/' | awk '{ print length($0) }')"
+  col_all="$(printf '%s\n' "$out" | grep -E '^  all +Run all' | sed -E 's/(^  all +).*/\1/' | awk '{ print length($0) }')"
+  [ -n "$col_badged" ] && [ "$col_badged" = "$col_all" ] \
+    || fail "dns description at col $col_badged, all at col $col_all: $out"
+}

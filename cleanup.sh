@@ -522,6 +522,8 @@ main() {
   return "$_cleanup_rc"
 }
 
+mdoctor_validate_days_env || exit 2
+
 op_session_start "clean:full"
 OP_SESSION_ACTIVE=true
 

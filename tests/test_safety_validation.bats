@@ -63,6 +63,26 @@ EOF
   assert_file_exists "$TMPHOME/.Trash/protect.txt"
 }
 
+@test "a dir containing a whitelisted path is skipped, not removed (clean-safety-1)" {
+  cat > "$MDOCTOR_CLEANUP_WHITELIST_FILE" <<EOF
+~/.cache/ut-parent/models
+EOF
+  reload_cleanup_whitelist
+  mkdir -p "$TMPHOME/.cache/ut-parent/models"
+  echo "data" > "$TMPHOME/.cache/ut-parent/models/weights.bin"
+  DRY_RUN=false
+  local out rc=0
+  out="$(safe_remove "$TMPHOME/.cache/ut-parent" 2>&1)" || rc=$?
+  [ "$rc" -eq 0 ] || fail "Expected skip rc=0, got $rc"
+  assert_file_exists "$TMPHOME/.cache/ut-parent/models/weights.bin"
+  DRY_RUN=true
+  out="$(safe_remove "$TMPHOME/.cache/ut-parent" 2>&1)"
+  case "$out" in
+    *"SKIP:WHITELIST"*"contains a whitelisted path"*) ;;
+    *) fail "Preview must report the skip, got: $out" ;;
+  esac
+}
+
 @test "XDG roots are protected deletion targets" {
   # Task 0.2
   local p
@@ -223,4 +243,27 @@ EOF
   safe_find_delete "$TMPHOME/.cache/findtest" --allow-symlink -type l >/dev/null 2>&1
   assert_file_not_exists "$TMPHOME/.cache/findtest/link.txt"
   assert_file_exists "$TMPHOME/.cache/findtest/old.txt"
+}
+
+@test "whitelist skips and empty scans are not counted as changes; estimate drops whitelisted (clean-2)" {
+  export OPLOGFILE="$TMPHOME/.config/mdoctor/operations.log"
+  op_session_start "t" >/dev/null 2>&1
+  mkdir -p "$TMPHOME/.cache/est/keep" "$TMPHOME/.cache/est/drop" "$TMPHOME/.cache/empty"
+  head -c 400000 /dev/zero > "$TMPHOME/.cache/est/keep/f"
+  echo "$TMPHOME/.cache/est/keep" > "$MDOCTOR_CLEANUP_WHITELIST_FILE"
+  reload_cleanup_whitelist
+  # shellcheck disable=SC2034 # read dynamically by safe_remove
+  DRY_RUN=true
+  safe_find_delete "$TMPHOME/.cache/empty" -type f >/dev/null 2>&1
+  safe_remove "$TMPHOME/.cache/est/keep" >/dev/null 2>&1
+  [ "$OP_ACTION_COUNT" -eq 0 ] || fail "skip/empty scan counted: $OP_ACTION_COUNT"
+  safe_remove "$TMPHOME/.cache/est/drop" >/dev/null 2>&1
+  [ "$OP_ACTION_COUNT" -eq 1 ] || fail "real removal not counted: $OP_ACTION_COUNT"
+  source "$ROOT_DIR/lib/disk.sh"
+  source "$ROOT_DIR/lib/preflight.sh"
+  size_cache_reset
+  preflight_size_path "$TMPHOME/.cache/est"
+  [ "$MDOCTOR_SIZE_ADD" -lt 100 ] || fail "whitelisted subtree in estimate: $MDOCTOR_SIZE_ADD KB"
+  preflight_size_path "$TMPHOME/.cache/est/keep"
+  [ "$MDOCTOR_SIZE_ADD" -eq 0 ] || fail "whitelisted root in estimate: $MDOCTOR_SIZE_ADD KB"
 }

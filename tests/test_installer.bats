@@ -62,6 +62,27 @@ teardown_file() {
     || fail "re-installed mdoctor version failed"
 }
 
+@test "re-install with channel main moves a tag-pinned checkout to branch main" {
+  # Regression: the update path chose tag mode via describe --exact-match
+  # and ignored the channel, so a main install sitting on a tag stayed
+  # detached. A fixture upstream guarantees refs/heads/main exists.
+  local up="$TEST_TMP/chmain/upstream" inst="$TEST_TMP/chmain/install" bin="$TEST_TMP/chmain/bin"
+  mkdir -p "$bin"
+  git clone -q "$ROOT_DIR" "$up" && git -C "$up" checkout -q -B main \
+    || fail "fixture upstream setup failed"
+  MDOCTOR_REPO_URL="$up" MDOCTOR_INSTALL_DIR="$inst" MDOCTOR_BIN_DIR="$bin" \
+    HOME="$TEST_TMP/home" ./install.sh >"$TEST_TMP/chmain-first.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/chmain-first.out"; fail "first install failed"; }
+  git -C "$inst" tag ut-pin && git -C "$inst" checkout -q --detach \
+    || fail "could not pin the fixture install to a tag"
+  MDOCTOR_REPO_URL="$up" MDOCTOR_INSTALL_DIR="$inst" MDOCTOR_BIN_DIR="$bin" \
+    HOME="$TEST_TMP/home" ./install.sh --channel main >"$TEST_TMP/chmain-second.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/chmain-second.out"; fail "channel main re-install failed"; }
+  assert_contains "$TEST_TMP/chmain-second.out" "Channel main"
+  [ "$(git -C "$inst" symbolic-ref -q --short HEAD)" = "main" ] \
+    || fail "re-install with channel main left HEAD off branch main"
+}
+
 @test "uninstall removes the install dir and the symlink" {
   _install_roundtrip "uninst"
   MDOCTOR_INSTALL_DIR="$TEST_TMP/uninst/install" \

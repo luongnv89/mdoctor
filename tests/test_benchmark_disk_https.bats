@@ -81,14 +81,14 @@ EOF
 if [ -n "${MDOCTOR_STUB_LOG:-}" ]; then
   printf 'nslookup %s\n' "$*" >>"$MDOCTOR_STUB_LOG"
 fi
-exit 0
+exit "${STUB_NSLOOKUP_RC:-0}"
 EOF
   cat >"$STUBBIN/curl" <<'EOF'
 #!/usr/bin/env bash
 if [ -n "${MDOCTOR_STUB_LOG:-}" ]; then
   printf 'curl %s\n' "$*" >>"$MDOCTOR_STUB_LOG"
 fi
-exit 0
+exit "${STUB_CURL_RC:-0}"
 EOF
 
   # purge — the macOS cache-drop; STUB_PURGE_RC controls its exit.
@@ -243,4 +243,24 @@ _bench_run() {
   fi
   grep -q 'Disk Read.*skipped' "$TMPHOME/t9.out" ||
     fail "read row did not render skipped: $(cat "$TMPHOME/t9.out")"
+}
+
+@test "failed DNS lookup and HTTPS fetch are reported as failures, not timings" {
+  _bench_run ext4 / "$TMPHOME/t10.out" "$TMPHOME/t10.log" STUB_NSLOOKUP_RC=1 STUB_CURL_RC=6
+  assert_contains "$TMPHOME/t10.out" "DNS resolution:"
+  grep -q 'DNS resolution: *failed' "$TMPHOME/t10.out" ||
+    fail "DNS failure not reported: $(cat "$TMPHOME/t10.out")"
+  grep -q 'HTTPS fetch: *failed (curl exit 6' "$TMPHOME/t10.out" ||
+    fail "fetch failure not reported: $(cat "$TMPHOME/t10.out")"
+  if grep -qE '[0-9]+ ms' "$TMPHOME/t10.out"; then
+    fail "a failed lookup was summarized as a latency: $(cat "$TMPHOME/t10.out")"
+  fi
+  grep -qE 'HTTPS fetch +│ failed' "$TMPHOME/t10.out" ||
+    fail "summary lacks the HTTPS fetch row: $(cat "$TMPHOME/t10.out")"
+}
+
+@test "summary lists the HTTPS fetch time on success" {
+  _bench_run ext4 / "$TMPHOME/t11.out" "$TMPHOME/t11.log"
+  grep -qE 'HTTPS fetch +│ +[0-9.]+s' "$TMPHOME/t11.out" ||
+    fail "summary lacks the HTTPS fetch row: $(cat "$TMPHOME/t11.out")"
 }

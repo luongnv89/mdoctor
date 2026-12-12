@@ -190,16 +190,15 @@ _spinner_wanted() {
 # status_* helper invoked in a capture falls back to a plain echo (its
 # output is captured by the caller, matching the old semantics) instead
 # of signalling a worker it does not own. BASHPID does not exist on Bash
-# 3.2 — there a capture is detectable ONLY by its pipe stdout, so the
-# MDOCTOR_SPINNER_FORCE seam may not stand in for [ -t 1 ]: when BASHPID
-# is absent and stdout is not a tty we cannot rule out a capture, and
-# echoing is the only safe emit (a stolen capture is the failure the
-# guard exists to prevent — test_spinner_startup.bats exercises this on
-# the Bash 3.2/macOS lanes).
+# 3.2 — there BASH_SUBSHELL (0 at top level, >0 inside $(), ( ) and
+# pipeline elements) is the same fork-free capture test. Gating 3.2 on a
+# non-tty stdout instead routed a forced (MDOCTOR_SPINNER_FORCE) run's
+# status lines around the worker, so they raced its frames on stdout.
+# test_spinner_startup.bats exercises both on the Bash 3.2/macOS lanes.
 _spinner_on() {
   [ -n "$SPINNER_PID" ] || return 1
   [ "${BASHPID:-$$}" = "$$" ] || return 1
-  if [ -z "${BASHPID:-}" ] && [ ! -t 1 ]; then
+  if [ -z "${BASHPID:-}" ] && [ "${BASH_SUBSHELL:-0}" -ne 0 ]; then
     return 1
   fi
   is_truthy "${MDOCTOR_SPINNER_FORCE:-}" || [ -t 1 ] || return 1
@@ -272,11 +271,19 @@ _mdoctor_spinner() {
   # the pre-trap window and kill the worker as a signal death.
   printf 'a\n' >&8 2>/dev/null
 
-  local frames="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+  # Glyphs follow ui_init's locale decision: a multibyte frame sliced by
+  # ${frames:i:1} outside a UTF-8 locale is a lone lead byte.
+  local frames="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" nf=10 fill="█" empty="░"
+  if [ "${UI_GLYPHS:-ascii}" != unicode ]; then
+    frames="|/-\\" nf=4 fill="#" empty="-"
+  fi
   local el="${_MDOCTOR_EL:-}"
   local i=0 paused=1 rc=0
   local msg="" label="" bar="" pct=0
   local _code _l _c _t _filled _empty _j
+  # Plain mode (no erase-to-eol: NO_COLOR, TERM=dumb): wipe the last
+  # frame with spaces. _w is its width, capped below the terminal width.
+  local frame="" _w=0 _maxw=$(( ${UI_WIDTH:-80} - 1 ))
 
   while :; do
     # One 1 s read tick in every state: an untimed read would only end on
@@ -312,9 +319,12 @@ _mdoctor_spinner() {
     case "$msg" in
       p)
         paused=1
+        [ -z "$el" ] && printf '\r%*s\r' "$_w" "" 2>/dev/null
+        _w=0
         printf 'a\n' >&8 2>/dev/null
         ;;
       q)
+        [ -z "$el" ] && printf '\r%*s\r' "$_w" "" 2>/dev/null
         printf 'a\n' >&8 2>/dev/null
         exit 0
         ;;
@@ -329,16 +339,21 @@ _mdoctor_spinner() {
         pct=$(( _c * 100 / _t ))
         bar=""
         _j=0
-        while [ "$_j" -lt "$_filled" ]; do bar="${bar}█"; _j=$((_j + 1)); done
+        while [ "$_j" -lt "$_filled" ]; do bar="${bar}${fill}"; _j=$((_j + 1)); done
         _j=0
-        while [ "$_j" -lt "$_empty" ]; do bar="${bar}░"; _j=$((_j + 1)); done
+        while [ "$_j" -lt "$_empty" ]; do bar="${bar}${empty}"; _j=$((_j + 1)); done
         paused=0
         ;;
       s*)
         # A status line: \r + erase-to-eol clears the frame, then the line
         # and its newline commit it. Queued on the same fifo as commands,
         # so it can never interleave with a frame byte-wise.
-        printf '\r%s%s\n' "$el" "${msg#??}" 2>/dev/null
+        if [ -n "$el" ]; then
+          printf '\r%s%s\n' "$el" "${msg#??}" 2>/dev/null
+        else
+          printf '\r%*s\r%s\n' "$_w" "" "${msg#??}" 2>/dev/null
+          _w=0
+        fi
         ;;
       "")
         ;;
@@ -346,8 +361,11 @@ _mdoctor_spinner() {
 
     # Draw a frame whenever running (fresh 'r' or a 1 s tick).
     if [ "$paused" -eq 0 ]; then
-      printf '\r  %s [%s] %3d%% %s%s' \
-        "${frames:$((i % 10)):1}" "$bar" "$pct" "$label" "$el" 2>/dev/null
+      printf -v frame '  %s [%s] %3d%% %s' \
+        "${frames:$((i % nf)):1}" "$bar" "$pct" "$label"
+      printf '\r%s%s' "$frame" "$el" 2>/dev/null
+      _w=${#frame}
+      [ "$_w" -gt "$_maxw" ] && _w=$_maxw
       i=$((i + 1))
     fi
 

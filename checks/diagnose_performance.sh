@@ -137,7 +137,11 @@ check_load_average() {
     add_diagnosis_action "critical" "System is severely overloaded. Run 'top' or 'htop' to identify runaway processes."
   elif (( load_int > threshold )); then
     status_warn "Load average (${load1}) exceeds core count (${cores}) [${ratio_pct}% ratio]"
-    add_diagnosis_action "warning" "System load is high. Check running processes with 'top' or 'Activity Monitor'."
+    if is_macos; then
+      add_diagnosis_action "warning" "System load is high. Check running processes with 'top' or 'Activity Monitor'."
+    else
+      add_diagnosis_action "warning" "System load is high. Check running processes with 'top' or 'htop'."
+    fi
   else
     status_ok "Load average (${load1}) within normal range for ${cores} cores [${ratio_pct}%]"
   fi
@@ -158,7 +162,8 @@ check_top_cpu_consumers() {
     return 0
   fi
 
-  top_cpu=$(perf_probe_top_cpu_raw 2>/dev/null | head -11 | tail -10 || true)
+  # Rows 2-11: drop the header even when ps lists 10 or fewer processes.
+  top_cpu=$(perf_probe_top_cpu_raw 2>/dev/null | sed -n '2,11p' || true)
 
   if [ -z "$top_cpu" ]; then
     status_info "Top CPU processes: unable to retrieve"
@@ -174,6 +179,7 @@ check_top_cpu_consumers() {
     if [ -n "$pct" ]; then
       local pct_int
       pct_int="${pct%%.*}"   # %d truncation: "45.0"→"45"
+      case "$pct_int" in ""|*[!0-9]*) continue ;; esac
       if (( pct_int > MDOCTOR_DIAG_CPU_HIGH )); then
         status_fail "PID ${pid}: ${pct}% — ${name} (critical consumer)"
         add_diagnosis_action "critical" "Process '${name}' (PID ${pid}) is consuming ${pct}% CPU. Investigate or terminate with 'kill ${pid}'."
@@ -181,6 +187,8 @@ check_top_cpu_consumers() {
       elif (( pct_int > MDOCTOR_DIAG_CPU_MED )); then
         status_warn "PID ${pid}: ${pct}% — ${name} (high consumer)"
         add_diagnosis_action "warning" "Process '${name}' (PID ${pid}) is consuming ${pct}% CPU. Consider monitoring or limiting its resource usage."
+      else
+        status_info "PID ${pid}: ${pct}% — ${name}"
       fi
     fi
   done <<< "$top_cpu"
@@ -272,7 +280,11 @@ check_memory_usage() {
     add_diagnosis_action "critical" "Memory usage is critical. Close applications immediately to avoid out-of-memory crashes."
   elif (( pct > MDOCTOR_DIAG_MEM_WARN )); then
     status_warn "Memory: ${pct}% used (${used_hr}/${total_hr}) — high usage"
-    add_diagnosis_action "warning" "Memory usage is high. Review memory consumers with 'top' or 'Activity Monitor'."
+    if is_macos; then
+      add_diagnosis_action "warning" "Memory usage is high. Review memory consumers with 'top' or 'Activity Monitor'."
+    else
+      add_diagnosis_action "warning" "Memory usage is high. Review memory consumers with 'top' or 'htop'."
+    fi
   else
     status_ok "Memory: ${pct}% used (${used_hr}/${total_hr})"
   fi
@@ -358,11 +370,12 @@ check_swap_usage() {
     fi
   else
     # Sampling: lib/perf_probes.sh ("linux <used_kb> <total_kb>").
-    local swap_rec swap_used swap_total _skey
+    local swap_rec swap_used swap_total _skey swap_total_hr
     swap_rec=$(perf_probe_swap 2>/dev/null || true)
     read -r _skey swap_used swap_total <<< "$swap_rec"
     swap_total="${swap_total:-0}"
     swap_used="${swap_used:-0}"
+    swap_total_hr=$(kb_to_human "$swap_total")
 
     if (( swap_total > 0 )); then
       pct=$((swap_used * 100 / swap_total))
@@ -378,13 +391,13 @@ check_swap_usage() {
     fi
 
     if (( pct > MDOCTOR_DIAG_SWAP_HIGH )); then
-      status_fail "Swap: ${pct}% used (${swap_hr}/${swap_total} KB) — critical"
+      status_fail "Swap: ${pct}% used (${swap_hr}/${swap_total_hr}) — critical"
       add_diagnosis_action "critical" "Swap usage is critical. System is relying heavily on swap. Consider adding more RAM or reducing workload."
     elif (( pct > MDOCTOR_DIAG_SWAP_MED )); then
-      status_warn "Swap: ${pct}% used (${swap_hr}/${swap_total} KB)"
+      status_warn "Swap: ${pct}% used (${swap_hr}/${swap_total_hr})"
       add_diagnosis_action "warning" "Swap usage is high. Consider closing memory-intensive applications."
     else
-      status_ok "Swap: ${pct}% used (${swap_hr}/${swap_total} KB)"
+      status_ok "Swap: ${pct}% used (${swap_hr}/${swap_total_hr})"
     fi
   fi
 }

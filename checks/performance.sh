@@ -200,7 +200,11 @@ check_performance() {
       local threshold=$((10#$cores * 100))
       if (( load_int > threshold )); then
         status_warn "Load average (${load1}) exceeds CPU core count (${cores})"
-        add_action "System load is high. Check running processes with 'top' or 'Activity Monitor'."
+        if is_macos; then
+          add_action "System load is high. Check running processes with 'top' or 'Activity Monitor'."
+        else
+          add_action "System load is high. Check running processes with 'top' or 'htop'."
+        fi
       else
         status_ok "Load average (${load1}) within normal range for ${cores} cores."
       fi

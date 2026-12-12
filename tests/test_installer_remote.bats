@@ -277,6 +277,8 @@ setup() {
   [ "$rc" -ne 124 ] || fail "installer hung on the confirmation prompt instead of refusing"
   [ "$rc" -ne 0 ] || fail "expected the non-tty run without assume-yes to refuse"
   assert_contains "$TEST_TMP/${stem}.out" "non-tty"
+  # The refusal runs in pre-flight: nothing is cloned before it.
+  [ ! -e "$install_dir" ] || fail "refused install still cloned into $install_dir"
 }
 
 # _advance_upstream — push an empty commit to the loopback upstream's
