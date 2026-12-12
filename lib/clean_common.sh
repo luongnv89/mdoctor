@@ -159,6 +159,10 @@ run_single_cleanup_module() {
     echo "${BOLD}== Cleanup module: ${selected_module} — dry-run mode ==${RESET}"
     echo "Preview only: nothing will be deleted (re-run with --force to apply)."
   fi
+  # Issue #288 (clean-safety-8): say so when --force is ignored.
+  if is_truthy "$_report_only" && is_truthy "$selected_force"; then
+    echo "Note: --force has no effect: ${selected_module} is report-only."
+  fi
 
   # Set globals (used by sourced cleanup modules via run_cmd_args)
   export DRY_RUN=true

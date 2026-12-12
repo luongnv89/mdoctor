@@ -35,6 +35,16 @@ fi
 
 DAYS_OLD_NODE_MODULES="${DAYS_OLD_NODE_MODULES:-30}"
 
+# dev_caches_tilde PATH — PATH with a leading $HOME shown as ~.
+dev_caches_tilde() {
+  local p="${1-}"
+  case "$p" in
+    "$HOME") p="~" ;;
+    "$HOME"/*) p="~${p#"$HOME"}" ;;
+  esac
+  printf '%s' "$p"
+}
+
 # ── Docker tiers (issue #260) ──
 # Safe tier: `docker builder prune -af` + `docker image prune -af` —
 # build cache and images no container uses, both rebuildable or
@@ -302,6 +312,19 @@ clean_dev_caches() {
   # ── Stale node_modules ──
   log "Scanning for stale node_modules (unused >${DAYS_OLD_NODE_MODULES} days)..."
 
+  # Issue #288 (clean-safety-10): name each configured INCLUDE_PATH root
+  # that does not exist, instead of the generic "no project directories"
+  # line. Loaded here in this shell first: cleanup_scope_get_search_dirs
+  # filters through a pipeline subshell. Default candidates (no
+  # INCLUDE_PATH configured) are never reported — most homes lack some.
+  load_cleanup_scope
+  local _scope_root _scope_missing=0
+  for _scope_root in "${_MDOCTOR_SCOPE_INCLUDE_PATHS[@]+"${_MDOCTOR_SCOPE_INCLUDE_PATHS[@]}"}"; do
+    [ -e "$_scope_root" ] && continue
+    _scope_missing=$((_scope_missing + 1))
+    log "Scope INCLUDE_PATH $(dev_caches_tilde "$_scope_root") does not exist (from $(dev_caches_tilde "$MDOCTOR_CLEANUP_SCOPE_FILE"))"
+  done
+
   local search_dirs=()
   local d
 
@@ -369,14 +392,23 @@ clean_dev_caches() {
     done
 
     if (( nm_count > 0 )); then
-      local nm_total_hr
+      # Issue #288 (clean-safety-11): the dry-run summary says "would be
+      # removed", and the unit is singular for one directory.
+      local nm_total_hr nm_unit=directories _nm_dry_rc=0
       nm_total_hr=$(kb_to_human "$nm_total_kb")
-      log "Stale node_modules cleaned: ${nm_count} directories, ${nm_total_hr}"
+      [ "$nm_count" -eq 1 ] && nm_unit=directory
+      is_dry_run || _nm_dry_rc=$?
+      if [ "$_nm_dry_rc" -ne 1 ]; then
+        log "Stale node_modules that would be removed: ${nm_count} ${nm_unit}, ${nm_total_hr}"
+      else
+        log "Stale node_modules removed: ${nm_count} ${nm_unit}, ${nm_total_hr}"
+      fi
       total_kb=$((total_kb + nm_total_kb))
     else
       log "No stale node_modules found (threshold: ${DAYS_OLD_NODE_MODULES} days)."
     fi
-  else
+  elif [ "$_scope_missing" -eq 0 ]; then
+    # Missing INCLUDE_PATH roots were already named above.
     log "No common project directories found; skipping node_modules scan."
   fi
 

@@ -172,6 +172,19 @@ format_size_kb() {
   fi
 }
 
+# file_apparent_kb FILE — apparent size of a regular file in KB (rounded
+# up), from its byte length (`wc -c`, which stats a regular file rather
+# than reading it). Unlike du it reports a sparse file at its full size —
+# the size `find -size` matched on. Prints only on success.
+file_apparent_kb() {
+  local f="${1-}" bytes=""
+  [ -f "$f" ] && [ -r "$f" ] || return "$MDOCTOR_SIZE_ERR_NO_TARGET"
+  bytes="$(wc -c <"$f" 2>/dev/null)" || return "$MDOCTOR_SIZE_ERR_FAILED"
+  bytes="${bytes//[!0-9]/}"
+  [ -n "$bytes" ] || return "$MDOCTOR_SIZE_ERR_FAILED"
+  printf '%s\n' "$(( (bytes + MDOCTOR_BYTES_PER_KB - 1) / MDOCTOR_BYTES_PER_KB ))"
+}
+
 # du_size_kb PATH — the single hardened du probe (Task 8.2, error channel
 # added by Task 9.4 / issue #85).
 #

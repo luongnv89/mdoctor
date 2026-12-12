@@ -27,11 +27,45 @@ clean_downloads_large_files() {
   # is produced in every mode. -size uses the byte suffix: +524288000c is
   # 500 MiB on GNU/BSD find AND BusyBox find (which rejects the M suffix,
   # e.g. the bash:3.2 CI image) — issue #112 CI fix.
-  if [ -d "${HOME}/Downloads" ]; then
-    find "${HOME}/Downloads" -type f -size +524288000c -mtime "+${days}" -print 2>/dev/null || rc=$?
-  else
+  if [ ! -d "${HOME}/Downloads" ]; then
     log "No ~/Downloads directory found."
+    return 0
   fi
+
+  # Issue #288 (clean-safety-8): each match is listed with its size and a
+  # ~-abbreviated path, then a total, or an explicit empty state. NUL-
+  # delimited (a name may contain a newline); no find -printf (BusyBox).
+  # The find exit code rides in a sentinel record after the matches.
+  local f kb shown total_kb=0 n=0 find_rc=0
+  while IFS= read -r -d '' f; do
+    case "$f" in
+      _MDOCTOR_FIND_RC_*)
+        find_rc="${f#_MDOCTOR_FIND_RC_}"
+        continue
+        ;;
+    esac
+    shown="$f"
+    case "$shown" in
+      "$HOME"/*) shown="~${shown#"$HOME"}" ;;
+    esac
+    kb="$(file_apparent_kb "$f")" || kb=""
+    n=$((n + 1))
+    if [ -n "$kb" ]; then
+      total_kb=$((total_kb + kb))
+      printf '  %10s  %s\n' "$(format_size_kb "$kb")" "$shown"
+    else
+      printf '  %10s  %s\n' "?" "$shown"
+    fi
+  done < <(
+    find "${HOME}/Downloads" -type f -size +524288000c -mtime "+${days}" -print0 2>/dev/null
+    printf '_MDOCTOR_FIND_RC_%s\0' "$?"
+  )
+  if [ "$n" -eq 0 ]; then
+    log "No large files (>500MB, older than ${days}d) found in ~/Downloads."
+  else
+    log "Total: ${n} large file(s), $(format_size_kb "$total_kb") — review and delete them yourself."
+  fi
+  [ "$find_rc" -eq 0 ] || rc="$find_rc"
   rc="$(handle_cleanup_rc "$rc")"
   [ "$rc" -eq 0 ] || log "Module 'downloads' finished with $(safety_error_name "$rc"): $(safety_error_hint "$rc" 'downloads')"
   return "$rc"
