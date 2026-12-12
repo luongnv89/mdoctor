@@ -190,16 +190,15 @@ _spinner_wanted() {
 # status_* helper invoked in a capture falls back to a plain echo (its
 # output is captured by the caller, matching the old semantics) instead
 # of signalling a worker it does not own. BASHPID does not exist on Bash
-# 3.2 — there a capture is detectable ONLY by its pipe stdout, so the
-# MDOCTOR_SPINNER_FORCE seam may not stand in for [ -t 1 ]: when BASHPID
-# is absent and stdout is not a tty we cannot rule out a capture, and
-# echoing is the only safe emit (a stolen capture is the failure the
-# guard exists to prevent — test_spinner_startup.bats exercises this on
-# the Bash 3.2/macOS lanes).
+# 3.2 — there BASH_SUBSHELL (0 at top level, >0 inside $(), ( ) and
+# pipeline elements) is the same fork-free capture test. Gating 3.2 on a
+# non-tty stdout instead routed a forced (MDOCTOR_SPINNER_FORCE) run's
+# status lines around the worker, so they raced its frames on stdout.
+# test_spinner_startup.bats exercises both on the Bash 3.2/macOS lanes.
 _spinner_on() {
   [ -n "$SPINNER_PID" ] || return 1
   [ "${BASHPID:-$$}" = "$$" ] || return 1
-  if [ -z "${BASHPID:-}" ] && [ ! -t 1 ]; then
+  if [ -z "${BASHPID:-}" ] && [ "${BASH_SUBSHELL:-0}" -ne 0 ]; then
     return 1
   fi
   is_truthy "${MDOCTOR_SPINNER_FORCE:-}" || [ -t 1 ] || return 1

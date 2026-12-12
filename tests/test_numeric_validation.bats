@@ -359,9 +359,15 @@ EOF
   is_linux || skip "the no-resolver arm of fix_dns is Linux-only"
   local t="$TEST_TMP/fixall-none-styled"
   mkdir -p "$t/home"
+  # Pin what the targets table depends on: a Debian-family os-release so
+  # `fix all` runs dns + apt on any Linux (the table is drawn only for
+  # more than one target), and LC_ALL=C so its borders and glyphs are
+  # ASCII on every lane (a UTF-8 locale draws box-drawing borders).
+  printf 'ID=ubuntu\nPRETTY_NAME="Ubuntu fixture"\n' >"$t/os-release"
   local rc=0
   unset NO_COLOR MDOCTOR_NO_COLOR MDOCTOR_UI_PLAIN JSON_ENABLED
   PATH="$TEST_TMP/farm:$ROOT_DIR/tests/helpers/bin" HOME="$t/home" \
+    MDOCTOR_OS_RELEASE="$t/os-release" LC_ALL=C \
     TERM=xterm-256color FORCE_COLOR=1 COLUMNS=100 DRY_RUN=true bash "$ROOT_DIR/mdoctor" fix all \
     >"$t/out.txt" 2>"$t/err.txt" || rc=$?
   [ "$rc" -eq 0 ] || { tail -n 15 "$t/out.txt" >&2; fail "styled dry-run fix all rc=$rc"; }
