@@ -208,6 +208,7 @@ cmd_clean_preflight_summary_module() {
   echo "Module: ${module}"
   echo "This run will perform destructive cleanup operations."
   echo "Touched targets:"
+  preflight_absent_reset
 
   add_path() {
     local label="$1"
@@ -217,13 +218,9 @@ cmd_clean_preflight_summary_module() {
     # excluded from the estimate (its bytes are in the parent's total).
     preflight_size_path "$path"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-30s %s (included in %s)\n" "$label" "$path" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-30s %s (~%s)\n" "$label" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-30s %s (could not determine)\n" "$label" "$path"
-    fi
+    # Issue #288: an absent path is counted, not listed.
+    preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" \
+      "  - %-30s %s" "$label" "$path"
   }
 
   case "$module" in
@@ -239,11 +236,7 @@ cmd_clean_preflight_summary_module() {
       local logs_kb=0
       logs_kb=$(preflight_find_kb "$log_dir" -type f -mtime "+${days}") || logs_kb=""
       total_kb=$((total_kb + ${logs_kb:-0}))
-      if [ -n "$logs_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "Old logs (>${days}d)" "$log_dir" "$(human_readable_kb "$logs_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "Old logs (>${days}d)" "$log_dir"
-      fi
+      preflight_target_line "$log_dir" "$logs_kb" "" "  - %-30s %s" "Old logs (>${days}d)" "$log_dir"
       ;;
     # downloads is report-only (issue #112): run_single_cleanup_module
     # skips this summary entirely for SAFE modules — a report-only module
@@ -264,33 +257,23 @@ cmd_clean_preflight_summary_module() {
       while IFS= read -r crash_dir; do
         crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
         total_kb=$((total_kb + ${crash_kb:-0}))
-        if [ -n "$crash_kb" ]; then
-          printf "  - %-30s %s (~%s)\n" "Crash reports" "$crash_dir" "$(human_readable_kb "$crash_kb")"
-        else
-          printf "  - %-30s %s (could not determine)\n" "Crash reports" "$crash_dir"
-        fi
+        preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-30s %s" "Crash reports" "$crash_dir"
       done < <(platform_crash_dirs)
       ;;
     ios_backups)
       local ios_kb=0
       ios_kb=$(preflight_find_kb "${HOME}/Library/Application Support/MobileSync/Backup" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || ios_kb=""
       total_kb=$((total_kb + ${ios_kb:-0}))
-      if [ -n "$ios_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup" "$(human_readable_kb "$ios_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup"
-      fi
+      preflight_target_line "${HOME}/Library/Application Support/MobileSync/Backup" "$ios_kb" "" \
+        "  - %-30s %s" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup"
       ;;
     xcode)
       add_path "Xcode DerivedData" "${HOME}/Library/Developer/Xcode/DerivedData"
       local arc_kb=0
       arc_kb=$(preflight_find_kb "${HOME}/Library/Developer/Xcode/Archives" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || arc_kb=""
       total_kb=$((total_kb + ${arc_kb:-0}))
-      if [ -n "$arc_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives" "$(human_readable_kb "$arc_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives"
-      fi
+      preflight_target_line "${HOME}/Library/Developer/Xcode/Archives" "$arc_kb" "" \
+        "  - %-30s %s" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives"
       add_path "CoreSimulator caches" "${HOME}/Library/Developer/CoreSimulator/Caches"
       echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
       if ! declare -f xcode_preview_old_simulators >/dev/null 2>&1; then
@@ -373,6 +356,7 @@ cmd_clean_preflight_summary_module() {
       _has_estimate=false
       ;;
   esac
+  preflight_absent_note
   if is_truthy "$_has_estimate"; then
     MDOCTOR_MODULE_ESTIMATE_KB="$total_kb"
   fi

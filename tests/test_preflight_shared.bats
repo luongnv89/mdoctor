@@ -147,3 +147,36 @@ mdoctor_context_init
   [ "$nfind" -le 3 ]
   [ ! -s "$calls/du.calls" ]
 }
+
+# Issue #288 (clean-10, clean-safety-9): a target that does not exist is
+# not listed as "(could not determine)"; the pre-flight counts it once.
+@test "pre-flights skip absent targets and count them (issue #288)" {
+  local h="$BATS_TEST_TMPDIR/absent-home"
+  mkdir -p "$h/.npm"
+  echo hi >"$h/.npm/f"
+  local out
+  out=$(printf 'n\n' | HOME="$h" "$ROOT_DIR/mdoctor" clean -m dev_caches --force 2>&1 || true)
+  [[ "$out" == *"$h/.npm (~"* ]] || fail "present target not listed: $out"
+  [[ "$out" != *"$h/.cache/pip"* ]] || fail "absent target listed: $out"
+  [[ "$out" != *"(could not determine)"* ]] || fail "absent target shown as could not determine: $out"
+  [[ "$out" == *"target(s) not present (skipped)"* ]] || fail "no absent-target count: $out"
+
+  out=$(MDOCTOR_PREFLIGHT_ONLY=true HOME="$h" "$ROOT_DIR/cleanup.sh" --force 2>&1 || true)
+  [[ "$out" == *"$h/.npm"*"(~"* ]] || fail "full: present target not listed: $out"
+  [[ "$out" != *"$h/.cache/pip"* ]] || fail "full: absent target listed: $out"
+  [[ "$out" == *"target(s) not present (skipped)"* ]] || fail "full: no absent-target count: $out"
+}
+
+@test "preflight_target_line keeps (could not determine) for a present target it cannot measure (issue #288)" {
+  source "$ROOT_DIR/lib/constants.sh"
+  source "$ROOT_DIR/lib/disk.sh"
+  source "$ROOT_DIR/lib/preflight.sh"
+  preflight_absent_reset
+  local out
+  out="$(preflight_target_line "$BATS_TEST_TMPDIR" "" "" "  - %s" "x")"
+  [ "$out" = "  - x (could not determine)" ] || fail "got: $out"
+  preflight_target_line "$BATS_TEST_TMPDIR/nope" "" "" "  - %s" "y" >/dev/null
+  preflight_target_line "$BATS_TEST_TMPDIR/nope2" "5" "" "  - %s" "z" >/dev/null
+  [ "$PREFLIGHT_ABSENT_COUNT" -eq 2 ] || fail "count: $PREFLIGHT_ABSENT_COUNT"
+  [ "$(preflight_absent_note)" = "  - 2 target(s) not present (skipped)" ] || fail "note: $(preflight_absent_note)"
+}

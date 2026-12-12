@@ -191,6 +191,7 @@ cleanup_force_preflight_summary() {
     echo "Modules touched: trash, caches, logs, crash_reports, dev_caches"
   fi
   echo "Touched targets:"
+  preflight_absent_reset
 
   local path
 
@@ -212,13 +213,8 @@ cleanup_force_preflight_summary() {
     "${HOME}/.cache/puppeteer"; do
     preflight_size_path "$path"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "$path" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "$path"
-    fi
+    # Issue #288: an absent path is counted, not listed.
+    preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "$path"
   done
 
   # macOS-only paths
@@ -228,13 +224,7 @@ cleanup_force_preflight_summary() {
       "${HOME}/Library/Developer/CoreSimulator/Caches"; do
       preflight_size_path "$path"
       total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-      if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-        printf "  - %-45s (included in %s)\n" "$path" "$MDOCTOR_SIZE_COVER"
-      elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-        printf "  - %-45s (~%s)\n" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-      else
-        printf "  - %-45s (could not determine)\n" "$path"
-      fi
+      preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "$path"
     done
   fi
 
@@ -246,22 +236,14 @@ cleanup_force_preflight_summary() {
   logs_kb=$(preflight_find_kb "$log_dir" -type f -mtime "+${days}") || logs_kb=""
   total_kb=$((total_kb + ${logs_kb:-0}))
 
-  if [ -n "$logs_kb" ]; then
-    printf "  - %-45s (~%s)\n" "${log_dir} (files older than ${days}d)" "$(human_readable_kb "$logs_kb")"
-  else
-    printf "  - %-45s (could not determine)\n" "${log_dir} (files older than ${days}d)"
-  fi
+  preflight_target_line "$log_dir" "$logs_kb" "" "  - %-45s" "${log_dir} (files older than ${days}d)"
 
   # Platform-specific crash dirs
   local crash_dir crash_kb
   while IFS= read -r crash_dir; do
     crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
     total_kb=$((total_kb + ${crash_kb:-0}))
-    if [ -n "$crash_kb" ]; then
-      printf "  - %-45s (~%s)\n" "$crash_dir" "$(human_readable_kb "$crash_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "$crash_dir"
-    fi
+    preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-45s" "$crash_dir"
   done < <(platform_crash_dirs)
 
   if is_macos; then
@@ -269,16 +251,10 @@ cleanup_force_preflight_summary() {
     ios_kb=$(preflight_find_kb "${HOME}/Library/Application Support/MobileSync/Backup" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || ios_kb=""
     archives_kb=$(preflight_find_kb "${HOME}/Library/Developer/Xcode/Archives" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || archives_kb=""
     total_kb=$((total_kb + ${ios_kb:-0} + ${archives_kb:-0}))
-    if [ -n "$ios_kb" ]; then
-      printf "  - %-45s (~%s)\n" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)" "$(human_readable_kb "$ios_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)"
-    fi
-    if [ -n "$archives_kb" ]; then
-      printf "  - %-45s (~%s)\n" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)" "$(human_readable_kb "$archives_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)"
-    fi
+    preflight_target_line "${HOME}/Library/Application Support/MobileSync/Backup" "$ios_kb" "" \
+      "  - %-45s" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)"
+    preflight_target_line "${HOME}/Library/Developer/Xcode/Archives" "$archives_kb" "" \
+      "  - %-45s" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)"
     echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
     xcode_preview_old_simulators
     total_kb=$((total_kb + XCODE_PREVIEW_KB))
@@ -299,19 +275,14 @@ cleanup_force_preflight_summary() {
   if is_arch; then
     preflight_size_path "/var/cache/pacman/pkg"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "/var/cache/pacman/pkg" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "/var/cache/pacman/pkg" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "/var/cache/pacman/pkg"
-    fi
+    preflight_target_line "/var/cache/pacman/pkg" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "/var/cache/pacman/pkg"
   fi
 
   # Docker tiers (issue #260): the safe tier with its reclaim estimate,
   # then the opt-in volume tier — shared with the dev_caches pre-flight.
   dev_caches_preview_docker
   total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
+  preflight_absent_note
 
   # Whitelist visibility (issue #106): the screen that enumerates paths
   # about to be deleted names the one mechanism that protects a path.

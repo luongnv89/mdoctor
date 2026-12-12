@@ -513,3 +513,50 @@ preflight_size_paths_kb() {
   printf '%s\n' "$total"
   return 0
 }
+
+# ---------------------------------------------------------------------------
+# Pre-flight target lines (issue #288, clean-10 / clean-safety-9)
+# ---------------------------------------------------------------------------
+#
+# Shared by the single-module pre-flight (mdoctor) and the full one
+# (cleanup.sh). A target that does not exist is not listed: it is counted
+# in PREFLIGHT_ABSENT_COUNT and summarised once by preflight_absent_note,
+# so a fresh home no longer reads as a list of "(could not determine)"
+# failures. "(could not determine)" stays for a target that exists but
+# could not be measured.
+
+PREFLIGHT_ABSENT_COUNT=0
+
+# preflight_absent_reset — start a new pre-flight summary.
+preflight_absent_reset() {
+  PREFLIGHT_ABSENT_COUNT=0
+}
+
+# preflight_target_line PATH KB COVER FORMAT [ARGS...] — print one target
+# line: FORMAT/ARGS render the head (each caller keeps its own column
+# layout), then " (included in COVER)", " (~SIZE)" or " (could not
+# determine)". An absent PATH prints nothing and is counted.
+preflight_target_line() {
+  local path="${1-}" kb="${2-}" cover="${3-}" fmt="${4-}"
+  shift 4
+  if [ ! -e "$path" ]; then
+    PREFLIGHT_ABSENT_COUNT=$((PREFLIGHT_ABSENT_COUNT + 1))
+    return 0
+  fi
+  # shellcheck disable=SC2059 # FORMAT is the caller's layout, not data.
+  printf "$fmt" "$@"
+  if [ -n "$cover" ]; then
+    printf ' (included in %s)\n' "$cover"
+  elif [ -n "$kb" ]; then
+    printf ' (~%s)\n' "$(human_readable_kb "$kb")"
+  else
+    printf ' (could not determine)\n'
+  fi
+}
+
+# preflight_absent_note — "  - N target(s) not present (skipped)" when any
+# target of this summary was absent.
+preflight_absent_note() {
+  [ "$PREFLIGHT_ABSENT_COUNT" -gt 0 ] || return 0
+  printf '  - %s target(s) not present (skipped)\n' "$PREFLIGHT_ABSENT_COUNT"
+}
