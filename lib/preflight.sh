@@ -218,8 +218,36 @@ preflight_size_path() {
   fi
   if size_cache_kb "$path"; then
     MDOCTOR_SIZE_ADD="$MDOCTOR_SIZE_KB"
+    _preflight_subtract_whitelisted "$path"
   fi
   return 0
+}
+
+# _preflight_subtract_whitelisted PATH — whitelisted paths are never
+# deleted, so they leave the estimate: a whitelisted PATH adds 0 KB and
+# each whitelisted subtree below it is subtracted (clamped at 0). Sized
+# with du_size_kb so the cache and its measurement count are untouched;
+# the whitelist is read only when its file exists (never created here).
+_preflight_subtract_whitelisted() {
+  local path="${1-}" entry="" sub="" kb=""
+  declare -f is_whitelisted_cleanup_path >/dev/null 2>&1 || return 0
+  [ -f "${MDOCTOR_CLEANUP_WHITELIST_FILE:-}" ] || return 0
+  if is_whitelisted_cleanup_path "$path"; then
+    MDOCTOR_SIZE_ADD=0
+  elif cleanup_whitelist_has_descendant "$path"; then
+    _normalize_path "$path" path
+    for entry in "${_MDOCTOR_WHITELIST[@]+"${_MDOCTOR_WHITELIST[@]}"}"; do
+      _normalize_path "$entry" sub
+      case "$sub" in */\*) sub="${sub%/*}" ;; esac
+      [[ "$sub" == "$path/"* ]] || continue
+      # Covered by a whitelisted ancestor entry, already subtracted.
+      is_whitelisted_cleanup_path "${sub%/*}" && continue
+      kb="$(du_size_kb "$sub" 2>/dev/null)" || continue
+      MDOCTOR_SIZE_ADD=$((MDOCTOR_SIZE_ADD - kb))
+    done
+    [ "$MDOCTOR_SIZE_ADD" -ge 0 ] || MDOCTOR_SIZE_ADD=0
+  fi
+  MDOCTOR_SIZE_KB="$MDOCTOR_SIZE_ADD"
 }
 
 # size_cache_reset — test/debug hook: drop every entry and the counter.

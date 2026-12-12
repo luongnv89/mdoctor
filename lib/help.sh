@@ -150,7 +150,11 @@ usage_fix() {
   echo
   echo "Targets (${_REG_COUNT_FIX}):"
   registry_target_lines fix
-  echo "  all             Run all applicable fixes (except timemachine — standalone only)"
+  if is_macos; then
+    printf '  %-14s %-5s  %s\n' all "" "Run all applicable fixes (except timemachine — standalone only)"
+  else
+    printf '  %-14s %-5s  %s\n' all "" "Run all applicable fixes"
+  fi
   echo
   echo "Options:"
   echo "  --debug       Enable structured debug diagnostics"
@@ -275,6 +279,26 @@ _help_row() {
     done
     _help_emit_wrapped $(( indent + 4 )) "$rest" "$style"
     return 0
+  fi
+  # A leading risk badge keeps its own gap (ui_wrap collapses spaces), so
+  # badged and unbadged rows start their descriptions in the same column.
+  local badge=""
+  case "$rest" in
+    "["*"]  "*)
+      badge="${rest%%"]"*}]"
+      case "$badge" in *" "*) badge="" ;; esac
+      ;;
+  esac
+  if [ -n "$badge" ]; then
+    local bgap="${rest#"$badge"}"
+    bgap="${bgap%%[! ]*}"
+    if [ $(( UI_WIDTH - col - ${#badge} - ${#bgap} )) -ge 20 ]; then
+      rest="${rest#"$badge$bgap"}"
+      col=$(( col + ${#badge} + ${#bgap} ))
+      _help_badges "$badge"
+      nstyled="${nstyled}${gap}${_UI_S}"
+      gap="$bgap"
+    fi
   fi
   local first=1 l pad
   ui_rep " " "$col"; pad="$_UI_R"

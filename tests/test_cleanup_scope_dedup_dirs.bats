@@ -79,3 +79,14 @@ EOF
   # dedupe must not silently drop candidates it cannot stat.
   printf '%s\n' "$out" | grep -qx "$TEST_HOME/code"
 }
+
+@test "missing first default root does not abort the list under set -euo pipefail" {
+  : >"$SCOPE_FILE"
+  # cleanup.sh runs with errexit; a missing ~/Projects (the first default)
+  # must not end the loop and drop every later root.
+  local home="$TEST_TMP/home-no-projects"
+  mkdir -p "$home/code"
+  out="$(set -euo pipefail; TEST_HOME="$home" _scope_dirs)"
+  printf '%s\n' "$out" | grep -qx "$home/code"
+  printf '%s\n' "$out" | grep -qx "$home/src"
+}

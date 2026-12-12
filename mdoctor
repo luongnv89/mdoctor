@@ -356,6 +356,8 @@ cmd_clean_preflight_summary_module() {
       fi
       dev_caches_preview_docker
       total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
+      dev_caches_preview_node_modules
+      total_kb=$((total_kb + DEV_CACHES_NM_PREVIEW_KB))
       ;;
     reclaim)
       if ! declare -f reclaim_preflight >/dev/null 2>&1; then
@@ -423,8 +425,7 @@ cmd_check() {
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
           register_all_modules
-          echo "Available check modules:"
-          list_modules_by_category check
+          { echo "Available check modules:"; list_modules_by_category check; } >&2
           return 1
         fi
         module="$2"
@@ -458,9 +459,18 @@ cmd_check() {
     source "${MDOCTOR_DIR}/lib/registry.sh"
     register_all_modules
     if ! is_valid_check_module "$module"; then
+      # Registered only on macOS: say so, as cmd_fix does for its targets.
+      case "$module" in
+        bluetooth|usb|homebrew)
+          if ! is_macos; then
+            error "Check module '${module}' is macOS-only (running on $(platform_name))."
+            return 1
+          fi
+          ;;
+      esac
+      # The list goes to stderr so stdout stays empty (clean for --json).
       error "Unknown check module: ${module}"
-      echo "Available check modules:"
-      list_modules_by_category check
+      { echo "Available check modules:"; list_modules_by_category check; } >&2
       return 1
     fi
     local check_file="${MDOCTOR_DIR}/checks/${module}.sh"
@@ -594,6 +604,23 @@ cmd_check() {
 # COMMAND: clean
 ########################################
 
+# cmd_clean_check_module LIST MODULE — return 1 with the macOS-only or
+# unknown-module error when MODULE is not a registered cleanup module.
+cmd_clean_check_module() {
+  is_valid_cleanup_module "$1" "$2" && return 0
+  case "$2" in
+    ios_backups|xcode)
+      if ! is_macos; then
+        error "Cleanup module '$2' is macOS-only (running on $(platform_name))."
+        return 1
+      fi
+      ;;
+  esac
+  error "Unknown cleanup module: $2"
+  registry_available_text cleanup "Available modules" >&2
+  return 1
+}
+
 cmd_clean() {
   local force=false module="" interactive=false
 
@@ -612,7 +639,7 @@ cmd_clean() {
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
           register_all_modules
-          registry_available_text cleanup "Available modules"
+          registry_available_text cleanup "Available modules" >&2
           return 1
         fi
         module="$2"; shift 2 ;;
@@ -624,6 +651,8 @@ cmd_clean() {
     esac
   done
 
+  mdoctor_validate_days_env || return 2
+
   version_line
   register_all_modules
   local cleanup_list
@@ -634,11 +663,7 @@ cmd_clean() {
     return 1
   fi
   if [ -n "$module" ]; then
-    if ! is_valid_cleanup_module "$cleanup_list" "$module"; then
-      error "Unknown cleanup module: ${module}"
-      registry_available_text cleanup "Available modules"
-      return 1
-    fi
+    cmd_clean_check_module "$cleanup_list" "$module" || return 1
     run_single_cleanup_module "$cleanup_list" "$module" "$force"
     return $?
   fi
@@ -820,7 +845,7 @@ cmd_info() {
   local disk_pct="" mem_pct=""
   local arch uptime_str
   arch=$(uname -m 2>/dev/null || echo "Unknown")
-  uptime_str=$(uptime | sed 's/.*up *//; s/, *[0-9]* user.*//')
+  uptime_str=$(platform_uptime)
 
   _INFO_K+=("OS:");           _INFO_V+=("${MDOCTOR_OS_NAME}")
   _INFO_K+=("Architecture:"); _INFO_V+=("${arch}")
@@ -904,8 +929,7 @@ cmd_info() {
   if is_macos; then
     cpu_brand=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "Unknown")
   elif [ -r /proc/cpuinfo ]; then
-    cpu_brand=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ *//')
-    [ -z "$cpu_brand" ] && cpu_brand="Unknown"
+    cpu_brand=$(platform_cpu_name)
   else
     cpu_brand="Unknown"
   fi
@@ -949,6 +973,22 @@ cmd_info() {
   echo
 }
 
+# _info_npm_version — npm's version read from its own package.json (the
+# bin/npm-cli.js symlink target's parent), sparing a ~0.5s node start.
+# Prints nothing when the layout is not npm's, so the caller falls back.
+_info_npm_version() {
+  local p l n=0
+  p="$(command -v npm 2>/dev/null)" || return 0
+  while [ -L "$p" ] && [ "$n" -lt 10 ]; do
+    l="$(readlink "$p")" || return 0
+    case "$l" in /*) p="$l" ;; *) p="${p%/*}/$l" ;; esac
+    n=$((n + 1))
+  done
+  p="${p%/*}/../package.json"
+  [ -f "$p" ] || return 0
+  awk '/^  "name": *"npm"/ {n=1} /^  "version": *"/ && !v {v=$0; sub(/^  "version": *"/, "", v); sub(/".*/, "", v)} END {if (n && v != "") print v}' "$p" 2>/dev/null
+}
+
 # info_collect_tools — installed key tools and their versions, into
 # _INFO_TOOLS / _INFO_TVERS. A probe that exits nonzero (the macOS
 # /usr/bin/java stub with no JDK installed) shows a short note, never the
@@ -971,7 +1011,8 @@ info_collect_tools() {
         brew)    _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" brew --version 2>/dev/null) || _tv_rc=$? ;;
         git)     _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" git --version 2>/dev/null) || _tv_rc=$? ;;
         node)    _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" node -v 2>/dev/null) || _tv_rc=$? ;;
-        npm)     _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" npm -v 2>/dev/null) || _tv_rc=$? ;;
+        npm)     _tout=$(_info_npm_version)
+                 [ -n "$_tout" ] || { _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" npm -v 2>/dev/null) || _tv_rc=$?; } ;;
         python3) _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" python3 --version 2>/dev/null) || _tv_rc=$? ;;
         pip3)    _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" pip3 --version 2>/dev/null) || _tv_rc=$? ;;
         docker)  _tout=$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" docker --version 2>/dev/null) || _tv_rc=$? ;;
@@ -1092,7 +1133,7 @@ cmd_list() {
       check)    title="check modules";    count="$_REG_COUNT_CHECK";    note="all read-only" ;;
       cleanup)  title="cleanup modules";  count="$_REG_COUNT_CLEANUP";  note="dry-run by default" ;;
       diagnose) title="diagnose modules"; count="$_REG_COUNT_DIAGNOSE"; note="all read-only" ;;
-      *)        title="fix targets";      count="$_REG_COUNT_FIX";      note="change the system" ;;
+      *)        title="fix targets";      count="$_REG_COUNT_FIX";      note="preview only (dry-run)" ;;
     esac
     _list_rows "$type"
     if is_truthy "$UI_STYLED"; then
@@ -1153,6 +1194,11 @@ cmd_history() {
   local arg
   for arg in "$@"; do
     case "$arg" in
+      -[0-9]*)
+        error "Invalid count: $arg (expected a positive integer)"
+        echo "Usage: mdoctor history [count]"
+        return 1
+        ;;
       -*)
         error "Unknown option: $arg"
         echo "Usage: mdoctor history [count]"
@@ -1166,12 +1212,15 @@ cmd_history() {
     return 1
   fi
   if [[ $# -eq 1 ]]; then
-    if ! is_uint "$1"; then
-      error "Invalid count: $1 (expected a non-negative integer)"
+    # Strip leading zeros, reject 0, and clamp past 9 digits so huge
+    # counts cannot overflow history_show's arithmetic.
+    count="${1#"${1%%[!0]*}"}"
+    if ! is_uint "$1" || [[ -z "$count" ]]; then
+      error "Invalid count: $1 (expected a positive integer)"
       echo "Usage: mdoctor history [count]"
       return 1
     fi
-    count="$1"
+    [[ ${#count} -gt 9 ]] && count=999999999
   fi
 
   source "${MDOCTOR_DIR}/lib/history.sh"
@@ -1450,7 +1499,17 @@ update_from_tag() {
     return 0
   fi
 
-  update_say warn "Update available: ${local_short} -> ${tag} (${tag_short})"
+  # A checkout past the newest tag (main channel) has nothing to gain.
+  if git -C "$MDOCTOR_DIR" merge-base --is-ancestor "$tag_sha" "$local_sha" 2>/dev/null; then
+    update_say ok "Already up to date (${local_short} is ahead of latest release ${tag}; use --channel main to keep tracking main)."
+    return 0
+  fi
+
+  local local_tag local_label="$local_short"
+  local_tag="$(git -C "$MDOCTOR_DIR" describe --tags --exact-match HEAD 2>/dev/null || true)"
+  [ -n "$local_tag" ] && local_label="${local_tag} (${local_short})"
+
+  update_say warn "Update available: ${local_label} -> ${tag} (${tag_short})"
 
   if is_truthy "$check_only"; then
     return 0
@@ -1467,7 +1526,7 @@ update_from_tag() {
     chmod +x "${MDOCTOR_DIR}"/fixes/*.sh 2>/dev/null || true
   fi
 
-  update_say ok "Update complete: ${local_short} -> ${tag}"
+  update_say ok "Update complete: ${local_label} -> ${tag}"
 }
 
 update_from_branch() {
@@ -1532,7 +1591,14 @@ update_from_branch() {
 ########################################
 
 cmd_help() {
-  # No options defined — any arg is a usage error (issue #233).
+  # `mdoctor help <command>` shows that command's --help page (git-style).
+  if [ "$#" -eq 1 ]; then
+    case "$1" in
+      check|clean|fix|diagnose|update) "cmd_$1" --help; return ;;
+      help) shift ;;
+    esac
+  fi
+  # No options defined — any other arg is a usage error (issue #233).
   reject_extra_args "$@" || return 1
 
   banner
@@ -1588,22 +1654,22 @@ _cmd_help_body() {
   echo "  mdoctor clean --debug            # Cleanup with structured debug diagnostics"
   echo "  mdoctor clean -m crash_reports   # Clean only crash reports"
   if is_macos; then
-    echo "  mdoctor fix homebrew             # Fix Homebrew issues"
-    echo "  mdoctor fix wifi                 # Fix Wi-Fi connection"
-    echo "  mdoctor fix --debug wifi         # Fix with structured debug diagnostics"
+    echo "  mdoctor fix homebrew             # Preview the Homebrew fix"
+    echo "  mdoctor fix wifi                 # Preview the Wi-Fi fix"
+    echo "  mdoctor fix --debug wifi         # Preview with structured debug diagnostics"
   elif is_arch; then
-    echo "  mdoctor fix pacman               # Fix pacman packages"
-    echo "  mdoctor fix dns                  # Flush DNS cache"
-    echo "  mdoctor fix --debug dns          # Fix with structured debug diagnostics"
+    echo "  mdoctor fix pacman               # Preview the pacman fix"
+    echo "  mdoctor fix dns                  # Preview the DNS cache flush"
+    echo "  mdoctor fix --debug dns          # Preview with structured debug diagnostics"
   elif is_debian; then
-    echo "  mdoctor fix apt                  # Fix APT packages"
-    echo "  mdoctor fix dns                  # Flush DNS cache"
-    echo "  mdoctor fix --debug dns          # Fix with structured debug diagnostics"
+    echo "  mdoctor fix apt                  # Preview the APT fix"
+    echo "  mdoctor fix dns                  # Preview the DNS cache flush"
+    echo "  mdoctor fix --debug dns          # Preview with structured debug diagnostics"
   else
-    echo "  mdoctor fix dns                  # Flush DNS cache"
-    echo "  mdoctor fix --debug dns          # Fix with structured debug diagnostics"
+    echo "  mdoctor fix dns                  # Preview the DNS cache flush"
+    echo "  mdoctor fix --debug dns          # Preview with structured debug diagnostics"
   fi
-  echo "  mdoctor fix all                  # Run all fixes"
+  echo "  mdoctor fix all                  # Preview all fixes"
   echo "  mdoctor list                     # Show all modules"
   echo "  mdoctor history                  # View score trends"
   echo "  mdoctor benchmark                # Run speed tests"

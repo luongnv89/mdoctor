@@ -104,6 +104,29 @@ setup() {
     || fail "Expected self-update to move to v99.99.100"
 }
 
+@test "stable update on a checkout ahead of the latest tag reports up to date" {
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install" \
+    ./install.sh >"$TEST_TMP/install.out" 2>&1
+  git -C "$TEST_TMP/install" -c user.name=t -c user.email=t@e \
+    commit -q --allow-empty -m "ahead of tag"
+  local before
+  before="$(git -C "$TEST_TMP/install" rev-parse HEAD)"
+  HOME="$TEST_TMP" "$TEST_TMP/install/mdoctor" update >"$TEST_TMP/ahead.out" 2>&1
+  assert_contains "$TEST_TMP/ahead.out" "ahead of latest release"
+  ! grep -q "Update available\|Update complete" "$TEST_TMP/ahead.out" \
+    || fail "Must not claim an update when ahead of the latest tag"
+  [ "$(git -C "$TEST_TMP/install" rev-parse HEAD)" = "$before" ] || fail "HEAD moved"
+}
+
+@test "update --check names the installed release tag, not a bare hash" {
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install" \
+    ./install.sh >"$TEST_TMP/install.out" 2>&1
+  git -C "$TEST_TMP/remote" commit -q --allow-empty -m "next release"
+  git -C "$TEST_TMP/remote" tag -s v99.99.101 -m "test release 3" 2>/dev/null
+  HOME="$TEST_TMP" "$TEST_TMP/install/mdoctor" update --check >"$TEST_TMP/check.out" 2>&1
+  assert_contains "$TEST_TMP/check.out" "Update available: v99.99.10"
+}
+
 @test "a URL as update remote is rejected before any fetch" {
   MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install" \
     ./install.sh >"$TEST_TMP/install.out" 2>&1

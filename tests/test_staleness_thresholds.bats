@@ -110,3 +110,17 @@ _run_module() {
   [[ "$output" == *"DAYS_OLD_NODE_MODULES"* ]] || fail "clean --help missing DAYS_OLD_NODE_MODULES"
   [[ "$output" != *"NODE_MODULES_DAYS"* ]] || fail "clean --help still shows old NODE_MODULES_DAYS"
 }
+
+@test "non-integer or negative age thresholds are refused before any module runs" {
+  local var val
+  for var in DAYS_OLD_OVERRIDE DAYS_OLD_NODE_MODULES; do
+    for val in abc -1 1.5; do
+      run env "$var=$val" "$ROOT_DIR/mdoctor" clean -m dev_caches
+      [ "$status" -eq 2 ] || fail "$var=$val: expected exit 2, got $status"
+      [[ "$output" == *"$var must be a whole number of days (got '$val')"* ]] \
+        || fail "$var=$val: missing validation message: $output"
+    done
+  done
+  run env DAYS_OLD_OVERRIDE=-5 bash "$ROOT_DIR/cleanup.sh"
+  [ "$status" -eq 2 ] || fail "cleanup.sh DAYS_OLD_OVERRIDE=-5: expected exit 2, got $status"
+}

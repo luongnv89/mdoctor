@@ -140,6 +140,18 @@ _require_pty() {
   [ "$esc" -eq 0 ] || fail "MDOCTOR_NO_COLOR=1 on a tty still emitted $esc escape line(s)"
 }
 
+@test "install.sh and uninstall.sh --help survive a tty without TERM" {
+  # Regression: tput with no TERM exits 2 and set -e killed both scripts.
+  command -v script >/dev/null 2>&1 || skip "script(1) unavailable"
+  local s out
+  for s in install.sh uninstall.sh; do
+    out="$TEST_TMP/noterm-${s}.out"
+    _pty_run "env -u TERM bash '$ROOT_DIR/$s' --help" >"$out" 2>&1 || true
+    grep -qi 'usage' "$out" || fail "$s --help printed no usage without TERM: $(cat "$out")"
+    ! grep -q 'No value for' "$out" || fail "$s --help hit the tput TERM error"
+  done
+}
+
 @test "piped 'check --json' parses through python3 -m json.tool" {
   # AC: ./mdoctor check --json | python3 -m json.tool succeeds when piped.
   [ "$JSON_RUN_RC" -eq 0 ] || {

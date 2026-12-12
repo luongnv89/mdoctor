@@ -613,6 +613,19 @@ EOF
   assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Homebrew not installed, skipping."
 }
 
+@test "fixes lane: dry-run fix apt ends with preview wording, not 'fix complete'" {
+  fix_lane_as_linux
+  fix_lane_begin "$STUB_LOG"
+  export DRY_RUN=true
+  # shellcheck source=/dev/null
+  source "$ROOT_DIR/fixes/apt.sh"
+  local rc=0
+  fix_apt >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix_apt dry-run exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "APT fix preview complete (nothing was changed)."
+  assert_not_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "APT package manager fix complete."
+}
+
 @test "fixes lane: dry-run fix apt stays green without apt-get (issue #220)" {
   fix_lane_as_linux
   fix_lane_begin "$STUB_LOG"

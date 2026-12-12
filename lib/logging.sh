@@ -488,7 +488,12 @@ op_record() {
   local target="${2:-}"
   local detail="${3:-}"
 
-  OP_ACTION_COUNT=$((OP_ACTION_COUNT + 1))
+  # Only real removals (dry or forced) count as changes: a whitelist
+  # skip or an empty scan is recorded but changes nothing.
+  case "$action" in
+    SKIP_*|NO_DELETE_CANDIDATE) ;;
+    *) OP_ACTION_COUNT=$((OP_ACTION_COUNT + 1)) ;;
+  esac
 
   local _ts line
   if _mdoctor_ts_now; then

@@ -332,6 +332,8 @@ EOF
   [ "$rc" -eq 0 ] || { cat "$t/err.txt" >&2; fail "fix_dns dry-run rc=$rc with no resolver tool — poisons fix all"; }
   assert_contains "$t/out.txt" "No systemd-resolved found"
   assert_not_contains "$t/out.txt" "DNS cache flushed."
+  # The nscd hint names systemctl: never offer it where systemctl is absent.
+  [ -e "$TEST_TMP/farm/systemctl" ] || assert_not_contains "$t/out.txt" "systemctl"
 }
 
 @test "dry-run fix all exits 0 on a host with no resolver tools (Task 4.4 contract)" {
@@ -351,6 +353,25 @@ EOF
     >"$t/out.txt" 2>"$t/err.txt" || rc=$?
   [ "$rc" -eq 0 ] || { tail -n 15 "$t/out.txt" >&2; fail "dry-run fix all rc=$rc with no resolver tool"; }
   assert_contains "$t/out.txt" "No systemd-resolved found"
+}
+
+@test "styled dry-run fix all marks a dns target with no resolver as skipped, not ok" {
+  is_linux || skip "the no-resolver arm of fix_dns is Linux-only"
+  local t="$TEST_TMP/fixall-none-styled"
+  mkdir -p "$t/home"
+  local rc=0
+  unset NO_COLOR MDOCTOR_NO_COLOR MDOCTOR_UI_PLAIN JSON_ENABLED
+  PATH="$TEST_TMP/farm:$ROOT_DIR/tests/helpers/bin" HOME="$t/home" \
+    TERM=xterm-256color FORCE_COLOR=1 COLUMNS=100 DRY_RUN=true bash "$ROOT_DIR/mdoctor" fix all \
+    >"$t/out.txt" 2>"$t/err.txt" || rc=$?
+  [ "$rc" -eq 0 ] || { tail -n 15 "$t/out.txt" >&2; fail "styled dry-run fix all rc=$rc"; }
+  local esc=$'\033'
+  sed "s/${esc}\[[0-9;]*m//g" "$t/out.txt" >"$t/plain.txt"
+  grep -E '\| dns +0 +. skipped' "$t/plain.txt" >/dev/null \
+    || { cat "$t/plain.txt" >&2; fail "dns row not marked skipped"; }
+  if grep -E '\| dns +0 +. ok' "$t/plain.txt" >/dev/null; then
+    fail "dns row still reads ok"
+  fi
 }
 
 # ---------------------------------------------------------------------

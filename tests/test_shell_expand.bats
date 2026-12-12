@@ -121,3 +121,27 @@ setup() {
     fail "existing target warned: $(cat "$TEST_BASE/status.log")"
   fi
 }
+
+@test "check_one_shell_file skips sources guarded by if/elif [ -f ] (stock Ubuntu .bashrc)" {
+  status_ok() { :; }
+  status_info() { :; }
+  step() { :; }
+  status_warn() { printf 'warn %s\n' "$*" >>"$TEST_BASE/status.log"; }
+  add_action() { :; }
+  # shellcheck source=/dev/null
+  source "$ROOT_DIR/checks/shell.sh"
+  printf '%s\n' 'if ! shopt -oq posix; then' \
+    '  if [ -f /nonexistent-mdoctor-g1/bash_completion ]; then' \
+    '    . /nonexistent-mdoctor-g1/bash_completion' \
+    '  elif [ -f "/nonexistent-mdoctor-g2/bash_completion" ]; then' \
+    '    . /nonexistent-mdoctor-g2/bash_completion' \
+    '  fi' \
+    'fi' \
+    'source /nonexistent-mdoctor-g3/unguarded.sh' >"$HOME/.bashrc"
+  : >"$TEST_BASE/status.log"
+  check_one_shell_file ".bashrc" "sh"
+  if grep -q 'mdoctor-g[12]' "$TEST_BASE/status.log"; then
+    fail "guarded source warned: $(cat "$TEST_BASE/status.log")"
+  fi
+  grep -q 'mdoctor-g3' "$TEST_BASE/status.log" || fail "unguarded missing source not warned: $(cat "$TEST_BASE/status.log")"
+}

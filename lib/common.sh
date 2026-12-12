@@ -272,11 +272,19 @@ _mdoctor_spinner() {
   # the pre-trap window and kill the worker as a signal death.
   printf 'a\n' >&8 2>/dev/null
 
-  local frames="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+  # Glyphs follow ui_init's locale decision: a multibyte frame sliced by
+  # ${frames:i:1} outside a UTF-8 locale is a lone lead byte.
+  local frames="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" nf=10 fill="█" empty="░"
+  if [ "${UI_GLYPHS:-ascii}" != unicode ]; then
+    frames="|/-\\" nf=4 fill="#" empty="-"
+  fi
   local el="${_MDOCTOR_EL:-}"
   local i=0 paused=1 rc=0
   local msg="" label="" bar="" pct=0
   local _code _l _c _t _filled _empty _j
+  # Plain mode (no erase-to-eol: NO_COLOR, TERM=dumb): wipe the last
+  # frame with spaces. _w is its width, capped below the terminal width.
+  local frame="" _w=0 _maxw=$(( ${UI_WIDTH:-80} - 1 ))
 
   while :; do
     # One 1 s read tick in every state: an untimed read would only end on
@@ -312,9 +320,12 @@ _mdoctor_spinner() {
     case "$msg" in
       p)
         paused=1
+        [ -z "$el" ] && printf '\r%*s\r' "$_w" "" 2>/dev/null
+        _w=0
         printf 'a\n' >&8 2>/dev/null
         ;;
       q)
+        [ -z "$el" ] && printf '\r%*s\r' "$_w" "" 2>/dev/null
         printf 'a\n' >&8 2>/dev/null
         exit 0
         ;;
@@ -329,16 +340,21 @@ _mdoctor_spinner() {
         pct=$(( _c * 100 / _t ))
         bar=""
         _j=0
-        while [ "$_j" -lt "$_filled" ]; do bar="${bar}█"; _j=$((_j + 1)); done
+        while [ "$_j" -lt "$_filled" ]; do bar="${bar}${fill}"; _j=$((_j + 1)); done
         _j=0
-        while [ "$_j" -lt "$_empty" ]; do bar="${bar}░"; _j=$((_j + 1)); done
+        while [ "$_j" -lt "$_empty" ]; do bar="${bar}${empty}"; _j=$((_j + 1)); done
         paused=0
         ;;
       s*)
         # A status line: \r + erase-to-eol clears the frame, then the line
         # and its newline commit it. Queued on the same fifo as commands,
         # so it can never interleave with a frame byte-wise.
-        printf '\r%s%s\n' "$el" "${msg#??}" 2>/dev/null
+        if [ -n "$el" ]; then
+          printf '\r%s%s\n' "$el" "${msg#??}" 2>/dev/null
+        else
+          printf '\r%*s\r%s\n' "$_w" "" "${msg#??}" 2>/dev/null
+          _w=0
+        fi
         ;;
       "")
         ;;
@@ -346,8 +362,11 @@ _mdoctor_spinner() {
 
     # Draw a frame whenever running (fresh 'r' or a 1 s tick).
     if [ "$paused" -eq 0 ]; then
-      printf '\r  %s [%s] %3d%% %s%s' \
-        "${frames:$((i % 10)):1}" "$bar" "$pct" "$label" "$el" 2>/dev/null
+      printf -v frame '  %s [%s] %3d%% %s' \
+        "${frames:$((i % nf)):1}" "$bar" "$pct" "$label"
+      printf '\r%s%s' "$frame" "$el" 2>/dev/null
+      _w=${#frame}
+      [ "$_w" -gt "$_maxw" ] && _w=$_maxw
       i=$((i + 1))
     fi
 

@@ -31,7 +31,12 @@ fix_dns() {
     elif command -v systemd-resolve >/dev/null 2>&1; then
       run_cmd_args sudo systemd-resolve --flush-caches 2>/dev/null || step_rc=$?
     else
-      say "No systemd-resolved found. If using nscd: sudo systemctl restart nscd"
+      # The nscd hint names systemctl, so only offer it where systemctl exists.
+      local _hint=""
+      if command -v systemctl >/dev/null 2>&1; then
+        _hint=" If using nscd: sudo systemctl restart nscd"
+      fi
+      status_warn "No systemd-resolved found — no DNS flush to run.${_hint}"
       # Honest failure (issue #111): nothing ran, so nothing was flushed —
       # the success line below must only follow a real flush command.
       # Only an actual apply (force) may fail here: a dry run performs no

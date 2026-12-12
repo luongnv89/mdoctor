@@ -248,10 +248,11 @@ check_network() {
       fi
     fi
   else
-    # Linux: check for tun/tap interfaces or active VPN connections
+    # Linux: count UP tun/tap/wg/ppp interfaces only — the kernel's
+    # default DOWN tunnel devices (tunl0, gre0, sit0, ip6tnl0…) are not VPNs.
     local vpn_ifaces
-    tcap "$MDOCTOR_NET_TIMEOUT_S" "VPN interface probe" ip link show || true
-    vpn_ifaces=$(printf '%s\n' "$_TCAP_OUT" | grep -c 'tun\|tap\|wg' || true)
+    tcap "$MDOCTOR_NET_TIMEOUT_S" "VPN interface probe" ip -o link show up || true
+    vpn_ifaces=$(printf '%s\n' "$_TCAP_OUT" | grep -cE '^[0-9]+: (tun|tap|wg|ppp)[^:]*:' || true)
     if (( vpn_ifaces > 0 )); then
       status_info "VPN: ${vpn_ifaces} tunnel interface(s) active"
     fi

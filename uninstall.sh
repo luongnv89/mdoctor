@@ -50,7 +50,7 @@ fi
 
 # Same color contract as init_colors (issue #108): tty only, and never
 # when NO_COLOR / MDOCTOR_NO_COLOR carries a non-empty value.
-if command -v tput >/dev/null 2>&1 && [ -t 1 ] \
+if command -v tput >/dev/null 2>&1 && [ -t 1 ] && tput setaf 1 >/dev/null 2>&1 \
   && [ -z "${NO_COLOR:-}" ] && [ -z "${MDOCTOR_NO_COLOR:-}" ]; then
   GREEN="$(tput setaf 2)"
   CYAN="$(tput setaf 6)"
@@ -62,6 +62,32 @@ fi
 info()    { echo "${CYAN}[info]${RESET} $*"; }
 success() { echo "${GREEN}[ok]${RESET} $*"; }
 die()     { echo "${CYAN}[error]${RESET} $*" >&2; exit 1; }
+warn()    { echo "${CYAN}[warn]${RESET} $*" >&2; }
+
+usage() {
+  echo "Usage: ./uninstall.sh [--help]"
+  echo
+  echo "Remove the mdoctor install directory and its symlink."
+  echo "User config under ~/.config/mdoctor is kept; score history under"
+  echo "<install dir>/history is removed with the install directory."
+  echo
+  echo "Options:"
+  echo "  -h, --help        Show this help"
+  echo
+  echo "Environment Variables:"
+  echo "  MDOCTOR_INSTALL_DIR  Install location (default: ~/.mdoctor)"
+  echo "  MDOCTOR_BIN_LINK     Symlink to remove (default: /usr/local/bin/mdoctor);"
+  echo "                       removed only when it points into the install dir"
+  echo "  MDOCTOR_ASSUME_YES   true skips the confirmation prompt"
+}
+
+# Parse arguments before any action: --help must never uninstall.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    *) die "Unknown option: $1 (see --help)" ;;
+  esac
+done
 
 echo
 info "Uninstalling mdoctor..."
@@ -112,12 +138,49 @@ elif [ -e "$INSTALL_DIR" ]; then
   die "Refusing to remove '${INSTALL_DIR}': exists and is not a directory."
 fi
 
+# Remove BIN_LINK only when it points into the install being removed: the
+# default /usr/local/bin/mdoctor may belong to another install.
+remove_link=false
+if [ -L "$BIN_LINK" ]; then
+  link_target="$(readlink "$BIN_LINK")"
+  case "$link_target" in
+    /*) ;;
+    *) link_target="$(dirname "$BIN_LINK")/${link_target}" ;;
+  esac
+  phys_dir=""
+  [ -d "$INSTALL_DIR" ] && phys_dir="$(cd -P "$INSTALL_DIR" && pwd)"
+  case "$link_target" in
+    "${norm_dir}"/*) remove_link=true ;;
+    *) if [ -n "$phys_dir" ]; then
+         case "$link_target" in "${phys_dir}"/*) remove_link=true ;; esac
+       fi ;;
+  esac
+  if [ "$remove_link" != true ]; then
+    warn "Leaving ${BIN_LINK}: it points to ${link_target}, not into ${INSTALL_DIR}. Set MDOCTOR_BIN_LINK to this install's symlink."
+  fi
+elif [ -e "$BIN_LINK" ]; then
+  die "Refusing to remove '${BIN_LINK}': not a symlink."
+fi
+
+if [ "$remove_install_dir" != true ] && [ "$remove_link" != true ]; then
+  info "Nothing to uninstall: ${INSTALL_DIR} not found and no symlink of it at ${BIN_LINK}."
+  exit 0
+fi
+
+had_history=false
+[ -d "${INSTALL_DIR}/history" ] && had_history=true
+
 # Confirmation gate (Task 1.1): prompt on a tty, skippable with the
 # documented MDOCTOR_ASSUME_YES=true flag.
 if [ "${MDOCTOR_ASSUME_YES:-false}" != true ]; then
   if [ -t 0 ]; then
-    if [ "$remove_install_dir" = true ]; then
+    if [ "$had_history" = true ]; then
+      echo "Score history in ${INSTALL_DIR}/history will be deleted." >&2
+    fi
+    if [ "$remove_install_dir" = true ] && [ "$remove_link" = true ]; then
       printf 'Remove %s and %s? [y/N] ' "$INSTALL_DIR" "$BIN_LINK" >&2
+    elif [ "$remove_install_dir" = true ]; then
+      printf 'Remove %s? [y/N] ' "$INSTALL_DIR" >&2
     else
       printf 'Remove %s? [y/N] ' "$BIN_LINK" >&2
     fi
@@ -134,15 +197,13 @@ fi
 
 # Remove symlink (refuse to clobber a non-symlink: Task 4.2 owns the
 # installer side; uninstall only ever removes a symlink — Task 1.1).
-if [ -L "$BIN_LINK" ]; then
+if [ "$remove_link" = true ]; then
   info "Removing symlink ${BIN_LINK}"
   if [ -w "$(dirname "$BIN_LINK")" ]; then
     rm -f "$BIN_LINK"
   else
     sudo rm -f "$BIN_LINK"
   fi
-elif [ -e "$BIN_LINK" ]; then
-  die "Refusing to remove '${BIN_LINK}': not a symlink."
 fi
 
 # Remove install directory (validated above: checkout or mdoctor state only)
@@ -153,6 +214,13 @@ fi
 
 echo
 success "mdoctor has been uninstalled."
-info "Retained user config: ${CONFIG_DIR} (whitelist, scope, operations log)."
-info "To remove it as well: rm -rf \"${CONFIG_DIR}\""
+if [ "$had_history" = true ]; then
+  info "Deleted score history: ${INSTALL_DIR}/history."
+fi
+if [ -d "$CONFIG_DIR" ]; then
+  info "Retained user config: ${CONFIG_DIR} (whitelist, scope, operations log)."
+  info "To remove it as well: rm -rf \"${CONFIG_DIR}\""
+else
+  info "No user config at ${CONFIG_DIR}."
+fi
 echo

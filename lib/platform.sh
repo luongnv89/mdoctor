@@ -224,3 +224,68 @@ platform_crash_name_patterns() {
       ;;
   esac
 }
+
+
+# platform_cpu_name [CPUINFO] — Linux CPU description for display. ARM
+# kernels have no "model name" line in /proc/cpuinfo, so fall back to
+# lscpu's Vendor ID / Model name (lscpu prints "-" for an unknown model),
+# with the architecture appended: "Apple (aarch64)", "Unknown (aarch64)".
+platform_cpu_name() {
+  local cpuinfo="${1:-/proc/cpuinfo}" name="" vendor="" model="" line key val
+  if [ -r "$cpuinfo" ]; then
+    name=$(awk -F': *' '/^model name/ {print $2; exit}' "$cpuinfo" 2>/dev/null)
+  fi
+  if [ -n "$name" ]; then
+    printf '%s\n' "$name"
+    return 0
+  fi
+  if command -v lscpu >/dev/null 2>&1; then
+    while IFS= read -r line; do
+      key="${line%%:*}"
+      val="${line#*:}"
+      val="${val#"${val%%[![:space:]]*}"}"
+      case "$key" in
+        "Vendor ID")  [ -n "$vendor" ] || vendor="$val" ;;
+        "Model name") [ -n "$model" ] || [ "$val" = "-" ] || model="$val" ;;
+      esac
+    done <<< "$(LC_ALL=C lscpu 2>/dev/null)"
+  fi
+  name="${vendor}${vendor:+${model:+ }}${model}"
+  printf '%s (%s)\n' "${name:-Unknown}" "$(uname -m 2>/dev/null || echo unknown)"
+}
+
+# format_uptime_secs SECONDS — "2 days, 18 hours, 7 minutes". uptime(1)
+# prints "up 18:07", which reads as a clock time.
+format_uptime_secs() {
+  local s="${1:-0}" d h m out=""
+  d=$(( s / 86400 )); h=$(( s % 86400 / 3600 )); m=$(( s % 3600 / 60 ))
+  [ "$d" -eq 0 ] || out="${d} day$([ "$d" -eq 1 ] || echo s)"
+  [ "$h" -eq 0 ] || out="${out:+${out}, }${h} hour$([ "$h" -eq 1 ] || echo s)"
+  if [ "$m" -ne 0 ] || [ -z "$out" ]; then
+    out="${out:+${out}, }${m} minute$([ "$m" -eq 1 ] || echo s)"
+  fi
+  printf '%s\n' "$out"
+}
+
+# platform_uptime — time since boot as words (/proc/uptime on Linux,
+# kern.boottime on macOS); falls back to uptime(1)'s own text.
+platform_uptime() {
+  local secs="" raw boot now
+  if is_linux && [ -r /proc/uptime ]; then
+    read -r raw _ < /proc/uptime || true
+    secs="${raw%%.*}"
+  elif is_macos; then
+    boot=$(sysctl -n kern.boottime 2>/dev/null || true)
+    boot="${boot#*sec = }"
+    boot="${boot%%,*}"
+    now=$(date +%s)
+    if is_uint "$boot" && is_uint "$now" && [ "$now" -ge "$boot" ]; then
+      secs=$(( now - boot ))
+    fi
+  fi
+  if is_uint "$secs"; then
+    format_uptime_secs "$secs"
+  else
+    uptime | sed 's/.*up *//; s/, *[0-9]* user.*//'
+  fi
+}

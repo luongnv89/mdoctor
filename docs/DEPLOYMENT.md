@@ -47,8 +47,11 @@ Two follow-on rules matter for custom installs:
 - The uninstaller removes exactly `MDOCTOR_INSTALL_DIR` and
   `MDOCTOR_BIN_LINK` — nothing else. A custom install must re-declare
   both at uninstall time or the defaults silently remove nothing (see
-  [Uninstalling](#uninstalling)). User config under
-  `~/.config/mdoctor` (whitelist, scope, history) is always retained.
+  [Uninstalling](#uninstalling)). `MDOCTOR_BIN_LINK` is removed only
+  when it points into `MDOCTOR_INSTALL_DIR`. User config under
+  `~/.config/mdoctor` (whitelist, scope, operations log) is always
+  retained; score history in `<install dir>/history` is deleted with
+  the install directory.
 
 ## Updating
 

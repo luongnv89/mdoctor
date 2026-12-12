@@ -518,6 +518,31 @@ is_whitelisted_cleanup_path() {
   return 1
 }
 
+# cleanup_whitelist_has_descendant PATH — true when a whitelist entry lies
+# strictly below PATH, so removing PATH whole would delete a protected path.
+cleanup_whitelist_has_descendant() {
+  [ -z "${1-}" ] && return 1
+  load_cleanup_whitelist
+  if [ "${#_MDOCTOR_WHITELIST[@]}" -eq 0 ]; then
+    return 1
+  fi
+
+  local path entry="" entry_norm=""
+  _normalize_path "${1-}" path
+  [ -z "$path" ] && return 1
+
+  for entry in "${_MDOCTOR_WHITELIST[@]+"${_MDOCTOR_WHITELIST[@]}"}"; do
+    _normalize_path "$entry" entry_norm
+    case "$entry_norm" in
+      */\*) entry_norm="${entry_norm%/*}" ;;
+    esac
+    if [[ "$entry_norm" == "$path/"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Positive allowlist of deletion roots (Task 0.4). Every filesystem
 # deletion must sit under one of these known cache/temp roots; the
 # denylist in is_protected_deletion_path remains as a backstop. The same
@@ -728,6 +753,14 @@ safe_remove() {
 
   if is_whitelisted_cleanup_path "$path"; then
     _safety_log "[SAFE][SKIP:WHITELIST] $path"
+    if declare -f op_record >/dev/null 2>&1; then
+      op_record "SKIP_WHITELIST" "$path"
+    fi
+    return 0
+  fi
+
+  if cleanup_whitelist_has_descendant "$path"; then
+    _safety_log "[SAFE][SKIP:WHITELIST] $path (contains a whitelisted path)"
     if declare -f op_record >/dev/null 2>&1; then
       op_record "SKIP_WHITELIST" "$path"
     fi

@@ -101,6 +101,7 @@ _clean_view_apply_hint() {
 clean_view_mod_begin() {
   _clean_view_ledger
   _CV_A0="${LOG_VIEW_ACTIONS:-0}" _CV_F0="$_CV_LF" _CV_S0="$_CV_LS"
+  _CV_W0="${WARN_COUNT:-0}"
   return 0
 }
 
@@ -113,6 +114,7 @@ clean_view_mod_end() {
   _CV_FAIL[$i]=$(( _CV_LF - _CV_F0 ))
   _CV_SKIP[$i]=$(( _CV_LS - _CV_S0 ))
   _CV_RC[$i]="${2:-0}"
+  _CV_WARN[$i]=$(( ${WARN_COUNT:-0} - ${_CV_W0:-0} ))
   return 0
 }
 
@@ -176,6 +178,9 @@ clean_view_summary() {
         st="${g_fail} failed"
       elif [ "${_CV_FAIL[$i]}" -gt 0 ]; then
         st="${g_warn} partial"
+      elif [ "$kind" = fix ] && [ "${_CV_ACT[$i]}" -eq 0 ] && [ "${_CV_WARN[$i]:-0}" -gt 0 ]; then
+        # A fix target that warned and previewed nothing did nothing.
+        st="${g_warn} skipped"
       else
         st="${g_ok} ok"
       fi

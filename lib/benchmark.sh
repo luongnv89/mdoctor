@@ -246,13 +246,14 @@ _bench_plain_echo() {
   is_truthy "${UI_STYLED:-false}" || echo
 }
 
-# _bench_results_styled W R DNS CPU — the results table.
+# _bench_results_styled W R DNS CPU FETCH — the results table.
 _bench_results_styled() {
-  local w="$1" r="$2" dns="$3" cpu="$4"
+  local w="$1" r="$2" dns="$3" cpu="$4" fetch="$5"
   case "$w" in ''|*[!0-9.]*) ;; *) w="${w} MB/s" ;; esac
   case "$r" in ''|*[!0-9.]*) ;; *) r="${r} MB/s" ;; esac
   case "$dns" in ''|*[!0-9]*) ;; *) dns="${dns} ms" ;; esac
   [ "$cpu" = skipped ] || cpu="${cpu}s"
+  case "$fetch" in ''|*[!0-9.]*) ;; *) fetch="${fetch}s" ;; esac
   _UI_TH=(test result)
   _UI_TP=(1 1)
   _UI_TA=(l r)
@@ -261,11 +262,12 @@ _bench_results_styled() {
     "disk write (${MDOCTOR_BENCH_DISK_MB} MB)${UI_US}${w:-n/a}"
     "disk read (${MDOCTOR_BENCH_DISK_MB} MB)${UI_US}${r:-n/a}"
     "DNS resolution${UI_US}${dns:-n/a}"
+    "HTTPS fetch${UI_US}${fetch:-n/a}"
     "CPU gzip (10 MB)${UI_US}${cpu}"
   )
   ui_emit ""
   ui_border diagnose
-  ui_table "results" "4 tests"
+  ui_table "results" "5 tests"
 }
 
 run_benchmark() {
@@ -402,14 +404,21 @@ run_benchmark() {
   mdoctor_timeout "$MDOCTOR_DNS_TIMEOUT_S" nslookup "$bench_host" >/dev/null 2>&1 || _dns_rc=$?
   dns_end=$(_bench_time)
   dns_ms=$(awk -v s="$dns_start" -v e="$dns_end" 'BEGIN {printf "%.0f", (e-s)*1000}')
+  # Any non-zero exit is a failed lookup: its elapsed time is the time
+  # to fail, not a resolution latency.
   if [ "$_dns_rc" -eq 124 ]; then
+    dns_ms="timed out"
     _bench_row "DNS resolution:" "timed out (timeout ${MDOCTOR_DNS_TIMEOUT_S}s)"
+  elif [ "$_dns_rc" -ne 0 ]; then
+    dns_ms="failed"
+    _bench_row "DNS resolution:" "failed (${bench_host} did not resolve, exit ${_dns_rc})"
   else
     _bench_row "DNS resolution:" "${dns_ms}ms"
   fi
 
   # Small file download speed — `curl -m 10` hard cap (issue #101): the
   # fetch can never outlast 10s.
+  local dl_result="skipped"
   if command -v curl >/dev/null 2>&1; then
     local dl_start dl_end dl_elapsed _dl_rc=0
     local dl_url="https://${bench_host}"
@@ -418,8 +427,13 @@ run_benchmark() {
     dl_end=$(_bench_time)
     dl_elapsed=$(_bench_elapsed "$dl_start" "$dl_end")
     if [ "$_dl_rc" -eq 28 ]; then
+      dl_result="timed out"
       _bench_row "HTTPS fetch:" "timed out (curl -m 10)"
+    elif [ "$_dl_rc" -ne 0 ]; then
+      dl_result="failed"
+      _bench_row "HTTPS fetch:" "failed (curl exit ${_dl_rc}, ${bench_host})"
     else
+      dl_result="$dl_elapsed"
       _bench_row "HTTPS fetch:" "${dl_elapsed}s (${bench_host})"
     fi
   fi
@@ -452,7 +466,7 @@ run_benchmark() {
 
   _bench_plain_echo
   if is_truthy "${UI_STYLED:-false}"; then
-    _bench_results_styled "$w_speed" "$r_speed" "$dns_ms" "$c_elapsed"
+    _bench_results_styled "$w_speed" "$r_speed" "$dns_ms" "$c_elapsed" "$dl_result"
     _bench_cleanup_tmp
     _BENCH_TMP_DIR=""
     unregister_exit_hook _bench_cleanup_tmp
@@ -477,7 +491,18 @@ run_benchmark() {
     *)
       printf "  │ %-20s │ %13s MB/s │\n" "Disk Read (${MDOCTOR_BENCH_DISK_MB}MB)" "$r_speed" ;;
   esac
-  printf "  │ %-20s │ %15s ms │\n" "DNS Resolution" "$dns_ms"
+  case "$dns_ms" in
+    ''|*[!0-9]*)
+      printf "  │ %-20s │ %-16s │\n" "DNS Resolution" "$dns_ms" ;;
+    *)
+      printf "  │ %-20s │ %15s ms │\n" "DNS Resolution" "$dns_ms" ;;
+  esac
+  case "$dl_result" in
+    ''|*[!0-9.]*)
+      printf "  │ %-20s │ %-16s │\n" "HTTPS fetch" "$dl_result" ;;
+    *)
+      printf "  │ %-20s │ %16ss │\n" "HTTPS fetch" "$dl_result" ;;
+  esac
   if [ "$c_elapsed" = "skipped" ]; then
     printf "  │ %-20s │ %-16s │\n" "CPU gzip (10MB)" "$c_elapsed"
   else

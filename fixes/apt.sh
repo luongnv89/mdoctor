@@ -55,7 +55,14 @@ fix_apt() {
 
   echo
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "APT package manager fix complete."
+    # Only rc 1 (explicit apply) ran anything; rc 2 failed closed to dry.
+    local _dry_rc=0
+    is_dry_run || _dry_rc=$?
+    if [ "$_dry_rc" -eq 1 ]; then
+      status_ok "APT package manager fix complete."
+    else
+      status_ok "APT fix preview complete (nothing was changed)."
+    fi
     return 0
   else
     status_warn "APT fix reported errors (see above)."

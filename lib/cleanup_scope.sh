@@ -124,7 +124,8 @@ load_cleanup_scope() {
 # #204; same dedup as checks/storage.sh::_storage_search_dirs, #97).
 # device:inode keys (stat -L, so symlinks alias too) are spelling-proof.
 # A candidate that cannot be stat'd (e.g. does not exist) yields no key
-# and passes through — the consumer owns the [ -d ] filter.
+# and passes through — the consumer owns the [ -d ] filter. The stat
+# failure is non-fatal: cleanup.sh runs under set -euo pipefail.
 cleanup_scope_get_search_dirs() {
   load_cleanup_scope
 
@@ -138,7 +139,7 @@ cleanup_scope_get_search_dirs() {
     fi
   } | while IFS= read -r d; do
     [ -z "$d" ] && continue
-    key="$(stat -Lc '%d:%i' "$d" 2>/dev/null || stat -Lf '%d:%i' "$d" 2>/dev/null)"
+    key="$(stat -Lc '%d:%i' "$d" 2>/dev/null || stat -Lf '%d:%i' "$d" 2>/dev/null || true)"
     if [ -n "$key" ]; then
       for s in ${seen[@]+"${seen[@]}"}; do
         [ "$s" = "$key" ] && continue 2
