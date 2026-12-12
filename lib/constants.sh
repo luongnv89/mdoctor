@@ -31,6 +31,14 @@
 #
 # (Bash 3.2-safe: no extglob, no [[ =~ ]].)
 is_truthy() {
+  # Fast path: exact canonical values skip the whitespace trim below, which
+  # costs tens of us a call on Bash 3.2 — and every status line asks this
+  # 2-3 times (UI_STYLED, JSON_ENABLED, MDOCTOR_SPINNER_FORCE). Same result
+  # the full path gives for these values.
+  case "${1-}" in
+    true|1|yes|y) return 0 ;;
+    ""|false|0|no|n) return 1 ;;
+  esac
   local raw="${1-}"
   local norm="$raw"
 
