@@ -25,13 +25,13 @@ fix_spotlight() {
 
   local step_rc=0
 
-  echo "Turning Spotlight off..."
+  say "Turning Spotlight off..."
   run_cmd_args sudo mdutil -a -i off 2>/dev/null || step_rc=$?
 
-  echo "Erasing Spotlight index..."
+  say "Erasing Spotlight index..."
   run_cmd_args sudo mdutil -E / 2>/dev/null || step_rc=$?
 
-  echo "Turning Spotlight back on..."
+  say "Turning Spotlight back on..."
   run_cmd_args sudo mdutil -a -i on 2>/dev/null || step_rc=$?
 
   if [ "$step_rc" -eq 0 ]; then

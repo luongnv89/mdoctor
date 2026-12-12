@@ -32,6 +32,7 @@ source "${SCRIPT_DIR}/lib/json.sh"
 source "${SCRIPT_DIR}/lib/metadata.sh"
 source "${SCRIPT_DIR}/lib/registry.sh"
 source "${SCRIPT_DIR}/lib/history.sh"
+source "${SCRIPT_DIR}/lib/check_view.sh"
 
 # Module context contract (Task 9.1): all check modules read these globals.
 mdoctor_context_init
@@ -88,7 +89,9 @@ register_all_modules
 # GLOBAL STATE
 ########################################
 
-export STEP_TOTAL="$_MOD_COUNT"  # derived from the shared registry (Task 8.1)
+# Check modules only: _MOD_COUNT spans every registry type (check, clean,
+# diagnose, fix), which showed "[1/41]" on a 20-module audit.
+export STEP_TOTAL="$_REG_COUNT_CHECK"  # derived from the shared registry (Task 8.1)
 
 ACTIONS=()
 
@@ -104,6 +107,40 @@ _set_check_context() {
   cat="$(get_module_category "$mod" check || true)"
   risk="$(get_module_risk "$mod" check || true)"
   json_set_context "$mod" "$cat" "$risk"
+}
+
+# _doctor_styled_tail SCORE RATING — the styled summary: health and
+# next-steps boxes, then the report and log pointers. The markdown report
+# gets the same sections the plain path writes.
+_doctor_styled_tail() {
+  check_view_summary "$1" "$2" true
+  md_append "### Actionable next steps"
+  md_append ""
+  local i=1 action
+  for action in ${ACTIONS[@]+"${ACTIONS[@]}"}; do
+    md_append "${i}. ${action}"
+    i=$((i + 1))
+  done
+  local j=0 n=${#LOG_PATHS[@]} nlogs=0
+  if [ "$n" -gt 0 ]; then
+    md_append ""
+    md_append "### Detailed logs"
+    md_append ""
+  fi
+  while (( j < n )); do
+    if [ -f "${LOG_PATHS[$j]}" ]; then
+      md_append "- \`${LOG_PATHS[$j]}\` — ${LOG_DESCS[$j]}"
+      nlogs=$((nlogs + 1))
+    fi
+    j=$((j + 1))
+  done
+  md_append ""
+  md_append "_End of report._"
+  ui_emit ""
+  check_view_pointer "report" "$REPORT_MD"
+  if [ "$nlogs" -gt 0 ]; then
+    check_view_pointer "logs" "${nlogs} files, listed in the report"
+  fi
 }
 
 ########################################
@@ -123,7 +160,7 @@ main() {
   perf_prefetch_begin
 
   local json_mode=false
-  if [ "${JSON_ENABLED:-false}" = true ]; then
+  if is_truthy "${JSON_ENABLED:-false}"; then
     json_mode=true
     # Keep stdout clean for JSON mode; restore before emitting JSON payload.
     exec 3>&1
@@ -133,8 +170,12 @@ main() {
   # Initialize markdown report
   md_init
 
-  section_title "mdoctor – Full System Health Audit"
-  echo "${INFO} This script is read-only: it does NOT change anything, only reports status."
+  if is_truthy "$UI_STYLED"; then
+    check_view_header "mdoctor check" "$STEP_TOTAL"
+  else
+    section_title "mdoctor – Full System Health Audit"
+    echo "${INFO} This script is read-only: it does NOT change anything, only reports status."
+  fi
   md_append "- This script is read-only: it does **not** modify your system."
   echo
 
@@ -214,7 +255,7 @@ main() {
   perf_prefetch_join
 
   # Summary
-  if [ "$json_mode" = false ]; then
+  if ! is_truthy "$json_mode" && ! is_truthy "$UI_STYLED"; then
     echo
     section_title "Summary"
   fi
@@ -239,7 +280,7 @@ main() {
     rating="Critical – fix issues ASAP"
   fi
 
-  if [ "$json_mode" = false ]; then
+  if ! is_truthy "$json_mode" && ! is_truthy "$UI_STYLED"; then
     echo "Health score: ${BOLD}${score}/100${RESET} (${rating})"
     echo "Warnings: ${WARN_COUNT}, Failures: ${FAIL_COUNT}"
     echo
@@ -257,7 +298,7 @@ main() {
   history_save "$score" "$rating" "$WARN_COUNT" "$FAIL_COUNT"
 
   # JSON output: emit machine-readable payload only.
-  if [ "$json_mode" = true ]; then
+  if is_truthy "$json_mode"; then
     exec >&3
     exec 3>&-
 
@@ -271,6 +312,11 @@ main() {
       json_add_action "$action"
     done
     json_build_output "$score" "$rating" "$WARN_COUNT" "$FAIL_COUNT"
+    return 0
+  fi
+
+  if is_truthy "$UI_STYLED"; then
+    _doctor_styled_tail "$score" "$rating"
     return 0
   fi
 

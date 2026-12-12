@@ -181,12 +181,12 @@ teardown_file() {
   local rc=0
   HOME="$TEST_TMP/home" ./mdoctor history >"$TEST_TMP/history_ok.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || fail "Expected exit 0 for bare 'history', got $rc"
-  assert_contains "$TEST_TMP/history_ok.txt" "Health Score History"
+  assert_contains "$TEST_TMP/history_ok.txt" "No history yet"
 
   rc=0
   HOME="$TEST_TMP/home" ./mdoctor history 5 >"$TEST_TMP/history_count.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || fail "Expected exit 0 for 'history 5', got $rc"
-  assert_contains "$TEST_TMP/history_count.txt" "Health Score History"
+  assert_contains "$TEST_TMP/history_count.txt" "No history yet"
 }
 
 @test "history treats leading-zero counts as decimal, not octal" {
@@ -206,7 +206,8 @@ teardown_file() {
     local rc=0
     HOME="$TEST_TMP/home-octal" ./mdoctor history "$n" >"$TEST_TMP/history_octal_${n}.txt" 2>&1 || rc=$?
     [ "$rc" -eq 0 ] || fail "Expected exit 0 for 'history $n', got $rc"
-    assert_contains "$TEST_TMP/history_octal_${n}.txt" "Health Score History"
+    [ "$(grep -c '^2026-09-15T' "$TEST_TMP/history_octal_${n}.txt")" -eq 3 ] \
+      || fail "Expected 3 history records for 'history $n'"
     assert_not_contains "$TEST_TMP/history_octal_${n}.txt" "value too great for base"
     assert_not_contains "$TEST_TMP/history_octal_${n}.txt" "unbound variable"
   done

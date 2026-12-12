@@ -173,16 +173,16 @@ teardown_file() {
   strip_ansi "$TEST_TMP/probe_healthy.raw.txt" >"$TEST_TMP/probe_healthy.txt"
   grep -E "Load average|Top 10|Memory pressure|No process exceeds" "$TEST_TMP/probe_healthy.txt" | grep -vE "^[0-9]+\\. \\[" >"$TEST_TMP/probe_healthy.excerpt.txt"
   cat >"$TEST_TMP/probe_healthy.expected.txt" <<'EOF'
-  ✅ Load average (0.10) within normal range for 8 cores [1%]
-  ℹ️ Top 10 CPU-consuming processes:
-  ✅ No process exceeds 80% CPU usage.
+  [ok] Load average (0.10) within normal range for 8 cores [1%]
+  [info] Top 10 CPU-consuming processes:
+  [ok] No process exceeds 80% CPU usage.
 EOF
   # macOS reports the pinned pressure level (DIAG_MEM_PRESSURE_LEVEL=1);
   # only the Linux arm derives and prints a MemAvailable percent.
   if is_macos; then
-    echo "  ✅ Memory pressure: normal" >>"$TEST_TMP/probe_healthy.expected.txt"
+    echo "  [ok] Memory pressure: normal" >>"$TEST_TMP/probe_healthy.expected.txt"
   else
-    echo "  ✅ Memory pressure: normal (80% available)" >>"$TEST_TMP/probe_healthy.expected.txt"
+    echo "  [ok] Memory pressure: normal (80% available)" >>"$TEST_TMP/probe_healthy.expected.txt"
   fi
   diff "$TEST_TMP/probe_healthy.expected.txt" "$TEST_TMP/probe_healthy.excerpt.txt" \
     || fail "diagnose healthy probe output differs from the pre-extraction fixture"
@@ -198,16 +198,16 @@ EOF
   strip_ansi "$TEST_TMP/probe_unhealthy.raw.txt" >"$TEST_TMP/probe_unhealthy.txt"
   grep -E "Load average|Top 10|Memory pressure|No process exceeds" "$TEST_TMP/probe_unhealthy.txt" | grep -vE "^[0-9]+\\. \\[" >"$TEST_TMP/probe_unhealthy.excerpt.txt"
   cat >"$TEST_TMP/probe_unhealthy.expected.txt" <<'EOF'
-  ❌ Load average (99.0) is >2x core count (2) [4950% ratio]
-  ℹ️ Top 10 CPU-consuming processes:
-  ✅ No process exceeds 80% CPU usage.
+  [FAIL] Load average (99.0) is >2x core count (2) [4950% ratio]
+  [info] Top 10 CPU-consuming processes:
+  [ok] No process exceeds 80% CPU usage.
 EOF
   # macOS reports the pinned pressure level (DIAG_MEM_PRESSURE_LEVEL=4);
   # only the Linux arm derives and prints a MemAvailable percent.
   if is_macos; then
-    echo "  ❌ Memory pressure: critical" >>"$TEST_TMP/probe_unhealthy.expected.txt"
+    echo "  [FAIL] Memory pressure: critical" >>"$TEST_TMP/probe_unhealthy.expected.txt"
   else
-    echo "  ❌ Memory pressure: critical (2% available)" >>"$TEST_TMP/probe_unhealthy.expected.txt"
+    echo "  [FAIL] Memory pressure: critical (2% available)" >>"$TEST_TMP/probe_unhealthy.expected.txt"
   fi
   diff "$TEST_TMP/probe_unhealthy.expected.txt" "$TEST_TMP/probe_unhealthy.excerpt.txt" \
     || fail "diagnose unhealthy probe output differs from the pre-extraction fixture"
@@ -219,12 +219,12 @@ EOF
   strip_ansi "$TEST_TMP/probe_check.raw.txt" >"$TEST_TMP/probe_check.txt"
   grep -E "Top CPU processes|PID [0-9]+: [0-9.]+%" "$TEST_TMP/probe_check.txt" >"$TEST_TMP/probe_check.excerpt.txt"
   cat >"$TEST_TMP/probe_check.expected.txt" <<'EOF'
-  ℹ️ Top CPU processes:
-  ℹ️   PID 101: 0.0% — init
-  ℹ️   PID 102: 12.5% — worker
-  ℹ️   PID 103: 3.1% — helper
-  ℹ️   PID 104: 0.2% — logger
-  ℹ️   PID 105: 45.0% — builder
+  [info] Top CPU processes:
+  [info]   PID 101: 0.0% — init
+  [info]   PID 102: 12.5% — worker
+  [info]   PID 103: 3.1% — helper
+  [info]   PID 104: 0.2% — logger
+  [info]   PID 105: 45.0% — builder
 EOF
   diff "$TEST_TMP/probe_check.expected.txt" "$TEST_TMP/probe_check.excerpt.txt" \
     || fail "check top-CPU output differs from the pre-extraction fixture"
@@ -280,13 +280,13 @@ EOF
     grep -E "Swap: |SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_healthy.txt" \
       | sed -E 's/Swap: .*/Swap: NORM/' >"$TEST_TMP/probe_swap_healthy.excerpt.txt"
     cat >"$TEST_TMP/probe_swap_healthy.expected.txt" <<'EOF'
-  ℹ️ Swap: NORM
+  [info] Swap: NORM
 EOF
   else
     grep -E "Swap: [0-9]+% used|SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_healthy.txt" \
       | sed -E 's/\([^)]*\)/(NORM)/' >"$TEST_TMP/probe_swap_healthy.excerpt.txt"
     cat >"$TEST_TMP/probe_swap_healthy.expected.txt" <<'EOF'
-  ✅ Swap: 0% used (NORM)
+  [ok] Swap: 0% used (NORM)
 EOF
   fi
   diff "$TEST_TMP/probe_swap_healthy.expected.txt" "$TEST_TMP/probe_swap_healthy.excerpt.txt" \
@@ -306,15 +306,15 @@ EOF
     grep -E "Swap: |SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_unhealthy.txt" \
       | sed -E 's/Swap: .*/Swap: NORM/' >"$TEST_TMP/probe_swap_unhealthy.excerpt.txt"
     cat >"$TEST_TMP/probe_swap_unhealthy.expected.txt" <<'EOF'
-  ℹ️ Swap: NORM
-  ❌ SWAP THRASHING DETECTED: swap=90% memory pressure=critical
+  [info] Swap: NORM
+  [FAIL] SWAP THRASHING DETECTED: swap=90% memory pressure=critical
 EOF
   else
     grep -E "Swap: [0-9]+% used|SWAP THRASHING|Potential swap" "$TEST_TMP/probe_swap_unhealthy.txt" \
       | sed -E 's/\([^)]*\)/(NORM)/' >"$TEST_TMP/probe_swap_unhealthy.excerpt.txt"
     cat >"$TEST_TMP/probe_swap_unhealthy.expected.txt" <<'EOF'
-  ❌ Swap: 90% used (NORM) — critical
-  ❌ SWAP THRASHING DETECTED: swap=90% iowait=50%
+  [FAIL] Swap: 90% used (NORM) — critical
+  [FAIL] SWAP THRASHING DETECTED: swap=90% iowait=50%
 EOF
   fi
   diff "$TEST_TMP/probe_swap_unhealthy.expected.txt" "$TEST_TMP/probe_swap_unhealthy.excerpt.txt" \
@@ -329,7 +329,7 @@ EOF
   grep -E "Swap:" "$TEST_TMP/probe_check_swap.txt" \
     | sed -E 's/Swap: .*/Swap: NORM/' >"$TEST_TMP/probe_check_swap.excerpt.txt"
   cat >"$TEST_TMP/probe_check_swap.expected.txt" <<'EOF'
-  ℹ️ Swap: NORM
+  [info] Swap: NORM
 EOF
   diff "$TEST_TMP/probe_check_swap.expected.txt" "$TEST_TMP/probe_check_swap.excerpt.txt" \
     || fail "check swap output differs from the pre-extraction fixture"
@@ -345,9 +345,9 @@ EOF
   strip_ansi "$TEST_TMP/probe_zombie_diag.raw.txt" >"$TEST_TMP/probe_zombie_diag.txt"
   grep -E "Zombie processes: |→ Parent|Zombie process details" "$TEST_TMP/probe_zombie_diag.txt" >"$TEST_TMP/probe_zombie_diag.excerpt.txt"
   cat >"$TEST_TMP/probe_zombie_diag.expected.txt" <<'EOF'
-  ⚠️ Zombie processes: 2
-  ℹ️   PID 123 → Parent 1 — defunct-worker
-  ℹ️   PID 124 → Parent 1 — defunct-helper
+  [warn] Zombie processes: 2
+  [info]   PID 123 → Parent 1 — defunct-worker
+  [info]   PID 124 → Parent 1 — defunct-helper
 EOF
   diff "$TEST_TMP/probe_zombie_diag.expected.txt" "$TEST_TMP/probe_zombie_diag.excerpt.txt" \
     || fail "diagnose zombie output differs from the pre-extraction fixture"
@@ -358,10 +358,10 @@ EOF
   strip_ansi "$TEST_TMP/probe_zombie_check.raw.txt" >"$TEST_TMP/probe_zombie_check.txt"
   grep -E "Zombie processes: |→ Parent|Zombie process details" "$TEST_TMP/probe_zombie_check.txt" >"$TEST_TMP/probe_zombie_check.excerpt.txt"
   cat >"$TEST_TMP/probe_zombie_check.expected.txt" <<'EOF'
-  ⚠️ Zombie processes: 2
-  ℹ️ Zombie process details (PID → Parent PID — Command):
-  ℹ️   PID 123 → Parent 1 — defunct-worker
-  ℹ️   PID 124 → Parent 1 — defunct-helper
+  [warn] Zombie processes: 2
+  [info] Zombie process details (PID → Parent PID — Command):
+  [info]   PID 123 → Parent 1 — defunct-worker
+  [info]   PID 124 → Parent 1 — defunct-helper
 EOF
   diff "$TEST_TMP/probe_zombie_check.expected.txt" "$TEST_TMP/probe_zombie_check.excerpt.txt" \
     || fail "check zombie output differs from the pre-extraction fixture"

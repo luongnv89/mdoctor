@@ -67,7 +67,7 @@ check_homebrew() {
     else
       status_warn "${outdated_count} outdated Homebrew formula(e) found."   # timeout-capped probe
       status_info "Sample outdated formulae:"
-      head -n 5 "$outdated_file" | sed 's/^/    - /'
+      head -n 5 "$outdated_file" | out_raw_lines "    - "
       [ "$outdated_count" -gt 5 ] && status_info "    … see full list in ${outdated_file}"
 
       # 'brew' 'update' quoting keeps the census grep from reading the

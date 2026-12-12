@@ -72,17 +72,16 @@ _registry_counts() {
 	)
 }
 
-# _list_counts — the four `./mdoctor list` header counts for the running
-# lane, same field order as _registry_counts. Runs under the fixture
-# HOME so the suite stays hermetic.
+# _list_counts — the four `./mdoctor list` per-type record counts for
+# the running lane, same field order as _registry_counts. Piped list
+# output is one tab-separated record per module, the type first. Runs
+# under the fixture HOME so the suite stays hermetic.
 _list_counts() {
-	local out
-	out="$(HOME="$TEST_HOME" "$ROOT_DIR/mdoctor" list 2>&1)"
-	printf '%s %s %s %s\n' \
-		"$(printf '%s\n' "$out" | sed -n 's/^Check Modules (\([0-9][0-9]*\).*/\1/p')" \
-		"$(printf '%s\n' "$out" | sed -n 's/^Cleanup Modules (\([0-9][0-9]*\).*/\1/p')" \
-		"$(printf '%s\n' "$out" | sed -n 's/^Fix Targets (\([0-9][0-9]*\).*/\1/p')" \
-		"$(printf '%s\n' "$out" | sed -n 's/^Diagnose Modules (\([0-9][0-9]*\).*/\1/p')"
+	local out t
+	out="$(HOME="$TEST_HOME" "$ROOT_DIR/mdoctor" list 2>/dev/null)"
+	for t in check cleanup fix diagnose; do
+		printf '%s\n' "$out" | awk -F'\t' -v t="$t" '$1 == t {n++} END {print n+0}'
+	done | tr '\n' ' ' | sed 's/ $/\n/'
 }
 
 # _progress_pair — "macOS_total Linux_total" for the full-clean step

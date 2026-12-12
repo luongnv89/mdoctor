@@ -20,7 +20,7 @@ fix_homebrew() {
 
   if ! command -v brew >/dev/null 2>&1; then
     status_fail "Homebrew is not installed."
-    echo "Install it with: /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+    say "Install it with: /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
     # Honest failure (issue #220, same class as #111 in fixes/dns.sh):
     # nothing ran, so nothing was fixed. Only an actual apply (force) may
     # fail here: a dry run performs no work, so it must not poison
@@ -37,17 +37,17 @@ fix_homebrew() {
 
   local step_rc=0
 
-  echo "${CYAN}[1/4]${RESET} Updating Homebrew..."
+  say "${CYAN}[1/4]${RESET} Updating Homebrew..."
   run_cmd_args brew update || step_rc=$?
 
-  echo "${CYAN}[2/4]${RESET} Upgrading outdated packages..."
+  say "${CYAN}[2/4]${RESET} Upgrading outdated packages..."
   run_cmd_args brew upgrade || step_rc=$?
 
-  echo "${CYAN}[3/4]${RESET} Cleaning up old versions..."
+  say "${CYAN}[3/4]${RESET} Cleaning up old versions..."
   run_cmd_args brew cleanup -s || step_rc=$?
   run_cmd_args brew autoremove || step_rc=$?
 
-  echo "${CYAN}[4/4]${RESET} Running brew doctor..."
+  say "${CYAN}[4/4]${RESET} Running brew doctor..."
   run_cmd_args brew doctor || step_rc=$?
 
   echo

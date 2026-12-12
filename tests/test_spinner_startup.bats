@@ -176,7 +176,7 @@ _us_from_seconds() {
   local t="$TEST_BASE/list"
   mkdir -p "$t"
   _run_stubbed "$t/out.txt" "$t/log" "$ROOT_DIR/mdoctor" list
-  assert_contains "$t/out.txt" "All Modules"
+  grep -q "^check"$'\t' "$t/out.txt" || fail "no check record in mdoctor list output"
   local gitc
   gitc="$(_stub_count git "$t/log")"
   [ "$gitc" -eq 0 ] || fail "mdoctor list ran git $gitc times — version resolution is not lazy"
@@ -352,7 +352,7 @@ EOF
     progress_stop
   ' 2>/dev/null)"
   case "$out" in
-    *"GOT=[  ℹ️ inner-line]"*) ;;
+    *"GOT=[  [info] inner-line]"*) ;;
     *) fail "status_info output was not captured: $out" ;;
   esac
 }

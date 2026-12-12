@@ -857,10 +857,47 @@ check_cpu_user_sys() {
 # MAIN: check_diagnose_performance
 ########################################
 
+# _diag_styled_summary — the diagnosis box: critical recommendations
+# first (✗), then warnings (!), each wrapped under its number.
+_diag_styled_summary() {
+  local n=${#ACTIONS[@]} i=1 action w
+  ui_emit ""
+  ui_box_top "diagnosis"
+  if [ "$n" -eq 0 ]; then
+    ui_glyph ok
+    ui_box_text "${_UI_G} " 2 "System healthy: no bottlenecks detected."
+    ui_box_bottom
+    return 0
+  fi
+  w=${#n}
+  set +u
+  for action in "${ACTIONS_CRITICAL[@]}"; do
+    ui_glyph fail
+    ui_box_text "${_UI_G} ${UI_C_BOLD}$(printf "%${w}d" "$i")${UI_C_RESET}  " $(( w + 4 )) "critical: ${action}"
+    i=$((i + 1))
+  done
+  for action in "${ACTIONS_WARNING[@]}"; do
+    ui_glyph warn
+    ui_box_text "${_UI_G} ${UI_C_BOLD}$(printf "%${w}d" "$i")${UI_C_RESET}  " $(( w + 4 )) "warning: ${action}"
+    i=$((i + 1))
+  done
+  set -u
+  local unit="recommendations"
+  [ "$n" -eq 1 ] && unit="recommendation"
+  ui_box_bottom "${n} ${unit}"
+}
+
 check_diagnose_performance() {
-  echo "${BOLD}${BLUE}== Performance Diagnosis ==${RESET}"
-  echo "${DIM}Running active diagnostic checks...${RESET}"
-  echo
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_border diagnose
+    ui_box_top "mdoctor diagnose" "${MDOCTOR_VERSION_FULL:+v${MDOCTOR_VERSION_FULL}}"
+    ui_box_text "" 0 "Active performance diagnosis: CPU, memory, disk I/O, swap, zombies, system limits. Read-only."
+    ui_box_bottom
+  else
+    echo "${BOLD}${BLUE}== Performance Diagnosis ==${RESET}"
+    echo "${DIM}Running active diagnostic checks...${RESET}"
+    echo
+  fi
 
   ACTIONS=()
   ACTIONS_CRITICAL=()
@@ -919,6 +956,10 @@ check_diagnose_performance() {
   check_cpu_io_contention
 
   # ── Summary ──
+  if is_truthy "${UI_STYLED:-false}"; then
+    _diag_styled_summary
+    return 0
+  fi
   echo
   echo "${BOLD}${BLUE}== Diagnosis Summary ==${RESET}"
   echo

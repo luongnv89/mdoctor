@@ -22,7 +22,7 @@ fix_apt() {
   local step_rc=0
 
   if ! command -v apt-get >/dev/null 2>&1; then
-    echo "APT not available on this system."
+    say "APT not available on this system."
     # Honest failure (issue #220, same class as #111 in fixes/dns.sh):
     # nothing ran, so nothing was fixed. Only an actual apply (force) may
     # fail here: a dry run performs no work, so it must not poison
@@ -37,20 +37,20 @@ fix_apt() {
     return 0
   fi
 
-  echo "Updating package lists..."
+  say "Updating package lists..."
   run_cmd_args sudo apt-get update || step_rc=$?
 
-  echo "Fixing broken packages..."
+  say "Fixing broken packages..."
   run_cmd_args sudo dpkg --configure -a 2>/dev/null || step_rc=$?
   run_cmd_args sudo apt-get --fix-broken install -y || step_rc=$?
 
-  echo "Upgrading packages..."
+  say "Upgrading packages..."
   run_cmd_args sudo apt-get upgrade -y || step_rc=$?
 
-  echo "Removing unused packages..."
+  say "Removing unused packages..."
   run_cmd_args sudo apt-get autoremove -y || step_rc=$?
 
-  echo "Cleaning package cache..."
+  say "Cleaning package cache..."
   run_cmd_args sudo apt-get clean || step_rc=$?
 
   echo

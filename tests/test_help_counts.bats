@@ -27,17 +27,20 @@ export ROOT_DIR
   [ "$leftover" -eq 0 ]
 }
 
-@test "list header count equals listed check rows" {
-  out=$("$ROOT_DIR/mdoctor" list 2>&1)
-  header=$(printf '%s\n' "$out" | grep -o 'Check Modules ([0-9]*' | grep -o '[0-9]*')
-  rows=$(printf '%s\n' "$out" | awk '/^Check Modules/{s=1;next} /^Cleanup Modules/{s=0} s&&/\[/{n++} END{print n+0}')
-  [ -n "$header" ]
-  [ "$header" -eq "$rows" ]
+@test "list check records equal the registry check count" {
+  out=$("$ROOT_DIR/mdoctor" list 2>/dev/null)
+  rows=$(printf '%s\n' "$out" | awk -F'\t' '$1 == "check" {n++} END{print n+0}')
+  source "$ROOT_DIR/lib/platform.sh"
+  source "$ROOT_DIR/lib/metadata.sh"
+  source "$ROOT_DIR/lib/registry.sh"
+  register_all_modules
+  [ "$rows" -gt 0 ]
+  [ "$rows" -eq "$_REG_COUNT_CHECK" ]
 }
 
 @test "help, check --help and clean --help counts match list" {
-  list_check=$(./mdoctor list 2>&1 | grep -o 'Check Modules ([0-9]*' | grep -o '[0-9]*')
-  list_cleanup=$(./mdoctor list 2>&1 | grep -o 'Cleanup Modules ([0-9]*)' | grep -o '[0-9]*')
+  list_check=$(./mdoctor list 2>/dev/null | awk -F'\t' '$1 == "check" {n++} END{print n+0}')
+  list_cleanup=$(./mdoctor list 2>/dev/null | awk -F'\t' '$1 == "cleanup" {n++} END{print n+0}')
   help_check=$(./mdoctor help 2>&1 | grep -o 'read-only, [0-9]* checks' | grep -o '[0-9]*')
   help_clean=$(./mdoctor help 2>&1 | grep -o 'by default, [0-9]* modules' | grep -o '[0-9]*')
   check_help=$(./mdoctor check --help 2>&1 | grep -o 'Check modules ([0-9]*' | grep -o '[0-9]*')

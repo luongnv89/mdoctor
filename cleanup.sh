@@ -9,6 +9,7 @@
 #   ./cleanup.sh --dry-run  # dry run (explicit; same as no flag)
 #   ./cleanup.sh --force    # actually delete
 #   ./cleanup.sh --debug    # dry run + structured debug diagnostics
+#   ./cleanup.sh --verbose  # styled terminal: full timestamped log lines
 #
 
 # Errexit posture (issue #113): `set -e` is DELIBERATE here — an
@@ -35,6 +36,7 @@ source "${SCRIPT_DIR}/lib/disk.sh"
 source "${SCRIPT_DIR}/lib/preflight.sh"
 source "${SCRIPT_DIR}/lib/safety.sh"
 source "${SCRIPT_DIR}/lib/cleanup_scope.sh"
+source "${SCRIPT_DIR}/lib/clean_view.sh"
 
 # Module context contract (Task 9.1): initialized BEFORE any module is
 # sourced — every cleanups/* file fails loudly without it. DRY_RUN/DAYS_OLD
@@ -89,17 +91,23 @@ while [[ $# -gt 0 ]]; do
       export MDOCTOR_DEBUG
       shift
       ;;
+    --verbose)
+      MDOCTOR_VERBOSE=true
+      export MDOCTOR_VERBOSE
+      shift
+      ;;
     --help|-h)
-      echo "Usage: ./cleanup.sh [--dry-run|--force] [--debug]"
+      echo "Usage: ./cleanup.sh [--dry-run|--force] [--debug] [--verbose]"
       echo
       echo "  --dry-run, -n   Preview only — the default; nothing is deleted"
       echo "  --force, -f     Actually delete files (default is dry-run)"
       echo "  --debug         Enable structured debug diagnostics"
+      echo "  --verbose       Styled terminal: show every log line in full"
       exit 0
       ;;
     *)
       echo "Unknown option: $1" >&2
-      echo "Usage: ./cleanup.sh [--dry-run|--force] [--debug]" >&2
+      echo "Usage: ./cleanup.sh [--dry-run|--force] [--debug] [--verbose]" >&2
       exit 1
       ;;
   esac
@@ -321,7 +329,9 @@ cleanup_force_preflight_summary() {
 # are main() locals, visible here through Bash's dynamic scoping.
 _cleanup_run_module() {
   local name="$1" func="$2" rc=0
+  clean_view_mod_begin
   "$func" || rc=$?
+  clean_view_mod_end "$name" "$rc"
   if [ "$rc" -ne 0 ]; then
     if [ "$_cleanup_rc" -eq 0 ]; then
       _cleanup_rc="$rc"
@@ -335,6 +345,17 @@ main() {
   # lib/common.sh step() renders with BOLD/RESET and appends to the
   # markdown report — both need initializing here (issue #89).
   init_colors
+  # Styled terminal: condensed console log lines, the mode box and the
+  # summary box (lib/clean_view.sh). Plain output is unchanged.
+  log_view_begin
+  local _styled=false
+  [ -n "$_LOG_VIEW" ] && _styled=true
+  if is_truthy "$_styled"; then
+    local _hdr_rc=0 _hdr_mode=dry-run
+    is_dry_run || _hdr_rc=$?
+    [ "$_hdr_rc" -eq 1 ] && _hdr_mode=force
+    clean_view_header "mdoctor clean" "$_hdr_mode" "$STEP_TOTAL"
+  fi
 
   # Issue #113: the log dir/file are best-effort — an unwritable HOME
   # must warn-and-continue, never abort the run under `set -e`.
@@ -391,7 +412,11 @@ main() {
     cleanup_force_preflight_summary >/dev/null
   fi
 
-  header "Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name))"
+  if is_truthy "$_styled"; then
+    log_to_file "========== Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name)) =========="
+  else
+    header "Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name))"
+  fi
 
   # Per-module accumulator (Task 9.3): a failing module must not abort its
   # siblings under `set -e`, but partial failures propagate in the exit code.
@@ -402,7 +427,11 @@ main() {
   local _cleanup_failed_modules=""
   safety_ledger_reset
   debug_log "cleanup.sh start dry_run=${DRY_RUN} days_old=${DAYS_OLD:-}"
-  log "$(disk_usage)"
+  if is_truthy "$_styled"; then
+    log_to_file "$(disk_usage)"
+  else
+    log "$(disk_usage)"
+  fi
 
   # Core generic cleanups – safe-ish for any macOS user
   step "Emptying Trash"
@@ -465,6 +494,15 @@ main() {
   freed_hr="$(human_readable_kb "$freed_kb")"
 
   safety_print_run_summary
+  if is_truthy "$_styled"; then
+    local _est_kb="${CLEANUP_ESTIMATE_KB:-0}" _freed_arg=""
+    [ "$_dry_rc" -eq 1 ] && _freed_arg="$freed_kb"
+    clean_view_summary "$_run_mode" "$_cleanup_rc" "$_est_kb" "$_freed_arg" "$_cleanup_failed_modules"
+    log_to_file "Cleanup finished (${_run_mode} mode, rc=${_cleanup_rc})."
+    log_to_file "$(disk_usage)"
+    debug_log "cleanup.sh end dry_run=${DRY_RUN} freed=${freed_hr} rc=${_cleanup_rc}"
+    return "$_cleanup_rc"
+  fi
   if [ "$_cleanup_rc" -ne 0 ]; then
     log "Cleanup finished with errors from one or more modules (${_cleanup_failed_modules}; first failure code ${_cleanup_rc}: $(safety_error_name "$_cleanup_rc"))."
   else

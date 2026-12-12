@@ -31,19 +31,19 @@ fix_wifi() {
     wifi_if="en0"
   fi
 
-  echo "Detected Wi-Fi interface: ${wifi_if}"
+  say "Detected Wi-Fi interface: ${wifi_if}"
   echo
 
   local step_rc=0
 
-  echo "${CYAN}[1/3]${RESET} Renewing DHCP lease..."
+  say "${CYAN}[1/3]${RESET} Renewing DHCP lease..."
   run_cmd_args sudo ipconfig set "$wifi_if" DHCP 2>/dev/null || step_rc=$?
 
-  echo "${CYAN}[2/3]${RESET} Flushing DNS cache..."
+  say "${CYAN}[2/3]${RESET} Flushing DNS cache..."
   run_cmd_args sudo dscacheutil -flushcache 2>/dev/null || step_rc=$?
   run_cmd_args sudo killall -HUP mDNSResponder 2>/dev/null || step_rc=$?
 
-  echo "${CYAN}[3/3]${RESET} Cycling Wi-Fi off/on..."
+  say "${CYAN}[3/3]${RESET} Cycling Wi-Fi off/on..."
   run_cmd_args networksetup -setairportpower "$wifi_if" off 2>/dev/null || step_rc=$?
   sleep 2
   run_cmd_args networksetup -setairportpower "$wifi_if" on 2>/dev/null || step_rc=$?

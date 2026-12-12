@@ -125,13 +125,47 @@ MDOCTOR_DEBUG="${MDOCTOR_DEBUG:-false}"
 # tput exec per process — the previous block ran eight per invocation —
 # and zero when stdout is not a tty or NO_COLOR/MDOCTOR_NO_COLOR is set,
 # where escape sequences are never wanted.
+# Global output flags (pre-scan, before init_colors decides the mode):
+# --no-color anywhere on the line disables color (exported, so doctor.sh
+# and cleanup.sh children inherit it; main strips the flag before
+# dispatch); --json makes stdout plain before anything prints.
+for _mdoctor_arg in "$@"; do
+  case "$_mdoctor_arg" in
+    --no-color) export MDOCTOR_NO_COLOR=1 ;;
+    --json)     export MDOCTOR_UI_PLAIN=1 ;;
+  esac
+done
+unset _mdoctor_arg
+
 init_colors
+source "${MDOCTOR_DIR}/lib/check_view.sh"
 
 ########################################
 # HELPERS
 ########################################
 
 banner() {
+  if is_truthy "$UI_STYLED"; then
+    # Styled: the art only where it fits (60+ columns), then one line.
+    if [ "$UI_WIDTH" -ge 60 ]; then
+      printf '%s\n' "${UI_C_ACCENT}" \
+        '  __  __ ____             _             ' \
+        ' |  \/  |  _ \  ___   ___| |_ ___  _ __ ' \
+        ' | |\/| | | | |/ _ \ / __| __/ _ \| '\''__|' \
+        ' | |  | | |_| | (_) | (__| || (_) | |   ' \
+        ' |_|  |_|____/ \___/ \___|\__\___/|_|   ' \
+        "${UI_C_RESET}"
+    fi
+    local _bl
+    _bl="mdoctor v$(mdoctor_version_full)${UI_G_SEP}Machine Doctor${UI_G_SEP}keep your system healthy"
+    ui_wrap "$UI_WIDTH" "$_bl"
+    local _l
+    for _l in "${_UI_WRAP[@]}"; do
+      printf '%s\n' "${UI_C_DIM}${_l}${UI_C_RESET}"
+    done
+    echo
+    return 0
+  fi
   echo "${BOLD}${CYAN}"
   echo '  __  __ ____             _             '
   echo ' |  \/  |  _ \  ___   ___| |_ ___  _ __ '
@@ -143,8 +177,19 @@ banner() {
   echo
 }
 
+# error MESSAGE — the error line on stderr through lib/ui.sh ui_error:
+# "✗ error: message" when stderr is a styled terminal (decided for fd 2,
+# not stdout), the historical "Error: message" everywhere else.
 error() {
-  echo "${RED}Error:${RESET} $*" >&2
+  ui_error "$*"
+}
+
+# version_line — export MDOCTOR_VERSION_FULL (the styled header boxes show
+# it) and print the dim version line on plain output.
+version_line() {
+  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
+  export MDOCTOR_VERSION_FULL
+  is_truthy "$UI_STYLED" || echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
 }
 
 # cmd_clean_preflight_summary_module MODULE DAYS — print the force-mode
@@ -401,8 +446,10 @@ cmd_check() {
     export JSON_ENABLED=true
   fi
 
-  if ! is_truthy "$json_flag"; then
-    echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
+  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
+  export MDOCTOR_VERSION_FULL
+  if ! is_truthy "$json_flag" && ! is_truthy "$UI_STYLED"; then
+    echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
   fi
 
   if [ -n "$module" ]; then
@@ -436,6 +483,10 @@ cmd_check() {
 
     init_colors
     debug_log "cmd_check module=${module} json=${json_flag} debug=${MDOCTOR_DEBUG}"
+    STEP_TOTAL=1
+    if ! is_truthy "$json_flag" && is_truthy "$UI_STYLED"; then
+      check_view_header "mdoctor check -m ${module}" 1
+    fi
 
     # shellcheck source=/dev/null
     source "$check_file"
@@ -507,6 +558,10 @@ cmd_check() {
     # Summary for single module — same counts the full run prints
     # (issue #106), then the actions list, then the same terminator so
     # the user can tell the run finished rather than was cut off.
+    if is_truthy "$UI_STYLED"; then
+      check_view_summary "$_chk_score" "$_chk_rating" false
+      return "$_check_rc"
+    fi
     echo
     echo "Health score: ${BOLD}${_chk_score}/100${RESET} (${_chk_rating})"
     echo "Warnings: ${WARN_COUNT}, Failures: ${FAIL_COUNT}"
@@ -564,12 +619,12 @@ cmd_clean() {
       --interactive|-i) interactive=true; shift ;;
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
       --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
+      --verbose) MDOCTOR_VERBOSE=true; export MDOCTOR_VERBOSE; shift ;;  # styled: full log lines
       *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
 
-  echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
-
+  version_line
   register_all_modules
   local cleanup_list
   cleanup_list="$(registry_names cleanup)"
@@ -657,6 +712,24 @@ cmd_fix() {
   export DRY_RUN
   op_session_start "fix:${target}"
 
+  # Styled terminal: a mode box, condensed "→ run:"/"→ would run:" lines
+  # and a summary box (lib/clean_view.sh); plain output is unchanged.
+  log_view_begin
+  local _styled=false _fix_mode=fix _fix_dry_rc=0
+  is_dry_run || _fix_dry_rc=$?
+  [ "$_fix_dry_rc" -eq 1 ] || _fix_mode=dry-run
+  if [ -n "$_LOG_VIEW" ]; then
+    _styled=true
+    # shellcheck source=/dev/null
+    source "${MDOCTOR_DIR}/lib/clean_view.sh"
+    MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
+    local _fix_count=1
+    if [ "$target" = all ]; then
+      _fix_count="$(fix_all_targets | wc -w | tr -d ' ')"
+    fi
+    clean_view_header "mdoctor fix ${target}" "$_fix_mode" "$_fix_count" fix
+  fi
+
   local fix_rc=0
   case "$target" in
     homebrew|dns|disk|permissions|spotlight|bluetooth|audio|wifi|timemachine|apt|pacman)
@@ -664,7 +737,9 @@ cmd_fix() {
         # shellcheck source=/dev/null
         source "$fix_file"
         debug_log "fix target start=${target}"
+        is_truthy "$_styled" && clean_view_mod_begin
         "fix_${target}" || fix_rc=$?
+        is_truthy "$_styled" && clean_view_mod_end "$target" "$fix_rc"
         debug_log "fix target end=${target} rc=${fix_rc}"
       else
         error "Fix module not found: ${fix_file}"
@@ -672,32 +747,23 @@ cmd_fix() {
       fi
       ;;
     all)
-      local -a fix_targets=(dns)
-      if is_macos; then
-        fix_targets+=(disk homebrew permissions spotlight bluetooth audio wifi)
-      fi
-      if is_debian; then
-        fix_targets+=(apt)
-      fi
-      if is_arch; then
-        fix_targets+=(pacman)
-      fi
-
       local t
       local all_rc=0
-      for t in "${fix_targets[@]}"; do
+      for t in $(fix_all_targets); do
         local f="${MDOCTOR_DIR}/fixes/${t}.sh"
         if [ -f "$f" ]; then
           # shellcheck source=/dev/null
           source "$f"
           debug_log "fix target start=${t}"
           local target_rc=0
+          is_truthy "$_styled" && clean_view_mod_begin
           "fix_${t}" || target_rc=$?
+          is_truthy "$_styled" && clean_view_mod_end "$t" "$target_rc"
           if [ "$target_rc" -ne 0 ]; then
             all_rc=$target_rc
           fi
           debug_log "fix target end=${t} rc=${target_rc}"
-          echo
+          is_truthy "$_styled" || echo
         fi
       done
       fix_rc="$all_rc"
@@ -709,12 +775,35 @@ cmd_fix() {
       ;;
   esac
 
+  if is_truthy "$_styled"; then
+    local _fix_failed="" _i
+    for (( _i = 0; _i < ${#_CV_MODS[@]}; _i++ )); do
+      [ "${_CV_RC[$_i]}" -eq 0 ] || _fix_failed="${_fix_failed}${_fix_failed:+, }${_CV_MODS[$_i]}"
+    done
+    clean_view_summary "$_fix_mode" "$fix_rc" "" "" "$_fix_failed" fix
+  fi
+
   if [ "$fix_rc" -eq 0 ]; then
     op_session_end "ok"
   else
     op_session_end "error:${fix_rc}"
   fi
   return "$fix_rc"
+}
+
+# fix_all_targets — the platform's `fix all` targets, space-separated.
+fix_all_targets() {
+  local t="dns"
+  if is_macos; then
+    t="${t} disk homebrew permissions spotlight bluetooth audio wifi"
+  fi
+  if is_debian; then
+    t="${t} apt"
+  fi
+  if is_arch; then
+    t="${t} pacman"
+  fi
+  printf '%s\n' "$t"
 }
 
 ########################################
@@ -725,19 +814,20 @@ cmd_info() {
   # No options defined — any arg is a usage error (issue #233).
   reject_extra_args "$@" || return 1
 
-  echo "${BOLD}${BLUE}== System Information ==${RESET}"
-  echo
-
+  # Facts first, then one renderer: the plain report (pipes, files) or
+  # the styled boxes. _INFO_K/_INFO_V are the plain rows in order.
+  _INFO_K=() _INFO_V=()
+  local disk_pct="" mem_pct=""
   local arch uptime_str
   arch=$(uname -m 2>/dev/null || echo "Unknown")
   uptime_str=$(uptime | sed 's/.*up *//; s/, *[0-9]* user.*//')
 
-  printf "  %-20s %s\n" "OS:" "${MDOCTOR_OS_NAME}"
-  printf "  %-20s %s\n" "Architecture:" "${arch}"
-  printf "  %-20s %s\n" "Hostname:" "$(hostname)"
-  printf "  %-20s %s\n" "Uptime:" "${uptime_str}"
-  printf "  %-20s %s\n" "User:" "$(whoami)"
-  printf "  %-20s %s\n" "Shell:" "${SHELL}"
+  _INFO_K+=("OS:");           _INFO_V+=("${MDOCTOR_OS_NAME}")
+  _INFO_K+=("Architecture:"); _INFO_V+=("${arch}")
+  _INFO_K+=("Hostname:");     _INFO_V+=("$(hostname)")
+  _INFO_K+=("Uptime:");       _INFO_V+=("${uptime_str}")
+  _INFO_K+=("User:");         _INFO_V+=("$(whoami)")
+  _INFO_K+=("Shell:");        _INFO_V+=("${SHELL}")
 
   # Disk
   local disk_root="/"
@@ -752,10 +842,13 @@ cmd_info() {
     disk_info="timed out (timeout ${MDOCTOR_CMD_TIMEOUT_S}s)"
   else
     disk_info=$(printf '%s\n' "$_dfo" | awk 'NR==2 {print $3" used / "$2" total ("$5" used)"}')
+    disk_pct="${disk_info##*(}"
+    disk_pct="${disk_pct%%%*}"
   fi
-  printf "  %-20s %s\n" "Disk:" "${disk_info}"
+  _INFO_K+=("Disk:"); _INFO_V+=("${disk_info}")
 
   # Memory
+  local _mem_total_kb="" _mem_used_kb=""
   if is_macos && command -v vm_stat >/dev/null 2>&1; then
     local page_size active_pages wired_pages
     page_size=$(sysctl -n hw.pagesize 2>/dev/null || echo 4096)
@@ -781,16 +874,10 @@ cmd_info() {
 
     local total_mem
     total_mem=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
-    local total_hr
-    total_hr=$(human_readable_kb "$(( total_mem / 1024 ))")
-    local used_kb
-    used_kb=$(( (${active_pages:-0} + ${wired_pages:-0}) * page_size / 1024 ))
-    local used_hr
-    used_hr=$(human_readable_kb "$used_kb")
-
-    printf "  %-20s %s\n" "Memory:" "${used_hr} used / ${total_hr} total"
+    _mem_total_kb=$(( total_mem / 1024 ))
+    _mem_used_kb=$(( (${active_pages:-0} + ${wired_pages:-0}) * page_size / 1024 ))
   elif is_linux && [ -r /proc/meminfo ]; then
-    local mem_total mem_avail mem_used_kb total_hr used_hr
+    local mem_total mem_avail
     # Shared /proc/meminfo snapshot — read once per process (issue #100;
     # was two awk opens of the same file).
     perf_capture_meminfo || true
@@ -803,11 +890,13 @@ cmd_info() {
         MemAvailable:) mem_avail="$_mv" ;;
       esac
     done <<< "${_PERF_MEMINFO:-}"
-    mem_used_kb=$(( ${mem_total:-0} - ${mem_avail:-0} ))
-    total_hr=$(human_readable_kb "${mem_total:-0}")
-    used_hr=$(human_readable_kb "$mem_used_kb")
-
-    printf "  %-20s %s\n" "Memory:" "${used_hr} used / ${total_hr} total"
+    _mem_total_kb="${mem_total:-0}"
+    _mem_used_kb=$(( ${mem_total:-0} - ${mem_avail:-0} ))
+  fi
+  if [ -n "$_mem_total_kb" ]; then
+    _INFO_K+=("Memory:")
+    _INFO_V+=("$(human_readable_kb "$_mem_used_kb") used / $(human_readable_kb "$_mem_total_kb") total")
+    [ "$_mem_total_kb" -gt 0 ] && mem_pct=$(( _mem_used_kb * 100 / _mem_total_kb ))
   fi
 
   # CPU
@@ -820,7 +909,7 @@ cmd_info() {
   else
     cpu_brand="Unknown"
   fi
-  printf "  %-20s %s\n" "CPU:" "${cpu_brand}"
+  _INFO_K+=("CPU:"); _INFO_V+=("${cpu_brand}")
 
   # Load
   local load
@@ -837,15 +926,40 @@ cmd_info() {
       fi
     fi
   fi
-  printf "  %-20s %s\n" "Load (1/5/15m):" "${load}"
+  _INFO_K+=("Load (1/5/15m):"); _INFO_V+=("${load}")
 
-  # Key tools
+  info_collect_tools
+
+  if is_truthy "$UI_STYLED"; then
+    info_render_styled "$disk_pct" "$mem_pct"
+    return 0
+  fi
+
+  echo "${BOLD}${BLUE}== System Information ==${RESET}"
+  echo
+  local i
+  for (( i = 0; i < ${#_INFO_K[@]}; i++ )); do
+    printf "  %-20s %s\n" "${_INFO_K[$i]}" "${_INFO_V[$i]}"
+  done
   echo
   echo "${BOLD}  Installed Tools:${RESET}"
+  for (( i = 0; i < ${#_INFO_TOOLS[@]}; i++ )); do
+    printf "    ${GREEN}%-12s${RESET} %s\n" "${_INFO_TOOLS[$i]}" "${_INFO_TVERS[$i]}"
+  done
+  echo
+}
+
+# info_collect_tools — installed key tools and their versions, into
+# _INFO_TOOLS / _INFO_TVERS. A probe that exits nonzero (the macOS
+# /usr/bin/java stub with no JDK installed) shows a short note, never the
+# tool's raw error text.
+info_collect_tools() {
+  _INFO_TOOLS=() _INFO_TVERS=()
   local -a tools=("git" "node" "npm" "python3" "pip3" "docker" "code" "java")
   if is_macos; then
     tools=("brew" "${tools[@]}")
   fi
+  local tool
   for tool in "${tools[@]}"; do
     if command -v "$tool" >/dev/null 2>&1; then
       local ver="installed" _tout="" _tv_rc=0
@@ -866,6 +980,12 @@ cmd_info() {
       esac
       if [ "$_tv_rc" -eq 124 ]; then
         ver="timed out (timeout ${MDOCTOR_CMD_TIMEOUT_S}s)"
+      elif [ "$_tv_rc" -ne 0 ]; then
+        # The probe failed: its output is an error message, not a version.
+        case "$_tout" in
+          *"Unable to locate a Java Runtime"*) ver="stub only (no Java runtime installed)" ;;
+          *) ver="installed (version check failed, exit ${_tv_rc})" ;;
+        esac
       elif [ -n "$_tout" ]; then
         ver="${_tout%%$'\n'*}"   # first line — the retired head -n1
         if [ "$tool" = "pip3" ]; then
@@ -874,10 +994,75 @@ cmd_info() {
           ver="${_pv2:-$ver}"   # field 2 — the retired awk '{print $2}'
         fi
       fi
-      printf "    ${GREEN}%-12s${RESET} %s\n" "${tool}" "${ver}"
+      _INFO_TOOLS+=("$tool")
+      _INFO_TVERS+=("$ver")
     fi
   done
-  echo
+}
+
+# _info_meter_row LABEL PCT TEXT LW CELLS — "label  <meter>  text" with a
+# CELLS-wide meter when that fits on one row, otherwise the plain wrapped
+# kv row.
+_info_meter_row() {
+  local label="$1" pct="$2" text="$3" lw="$4" cells="$5"
+  case "$pct" in
+    ""|*[!0-9]*) ui_kv "$label" "$text" "$lw"; return 0 ;;
+  esac
+  ui_box_inner
+  ui_sanitize "$text"
+  if [ "$cells" -lt 5 ] || [ $(( lw + 2 + cells + 2 + ${#_UI_S} )) -gt "$_UI_LEN" ]; then
+    ui_kv "$label" "$text" "$lw"
+    return 0
+  fi
+  ui_meter "$pct" "$cells"
+  ui_kv "$label" "${_UI_M}  ${_UI_S}" "$lw"
+}
+
+# info_render_styled DISK_PCT MEM_PCT — the system box (usage meters on
+# disk and memory) and the tools table.
+info_render_styled() {
+  local disk_pct="$1" mem_pct="$2" i k v lw=6 cells=10 tl
+  # One meter width for disk and memory, so the two bars line up.
+  ui_box_inner
+  for (( i = 0; i < ${#_INFO_K[@]}; i++ )); do
+    case "${_INFO_K[$i]}" in
+      Disk:|Memory:)
+        tl=$(( ${#_INFO_V[$i]} + 11 ))
+        [ $(( _UI_LEN - lw - 4 - tl )) -lt "$cells" ] && cells=$(( _UI_LEN - lw - 4 - tl ))
+        ;;
+    esac
+  done
+  ui_border check
+  ui_box_top "system" "mdoctor v$(mdoctor_version_full)"
+  for (( i = 0; i < ${#_INFO_K[@]}; i++ )); do
+    k="${_INFO_K[$i]}" v="${_INFO_V[$i]}"
+    case "$k" in
+      OS:)           ui_kv "os" "$v" "$lw" ;;
+      Architecture:) ui_kv "arch" "$v" "$lw" ;;
+      Hostname:)     ui_kv "host" "$v" "$lw" ;;
+      Uptime:)       ui_kv "uptime" "$v" "$lw" ;;
+      User:)         ui_kv "user" "$v" "$lw" ;;
+      Shell:)        ui_kv "shell" "$v" "$lw" ;;
+      Disk:)         _info_meter_row "disk" "$disk_pct" "$v" "$lw" "$cells" ;;
+      Memory:)       _info_meter_row "memory" "$mem_pct" "${v}${mem_pct:+ (${mem_pct}% used)}" "$lw" "$cells" ;;
+      CPU:)          ui_kv "cpu" "$v" "$lw" ;;
+      *)             ui_kv "load" "$v" "$lw" ;;
+    esac
+  done
+  ui_box_bottom
+  if [ "${#_INFO_TOOLS[@]}" -gt 0 ]; then
+    _UI_TH=(tool version)
+    _UI_TP=(1 1)
+    _UI_TA=(l l)
+    _UI_TROWS=()
+    _UI_THINT=""
+    for (( i = 0; i < ${#_INFO_TOOLS[@]}; i++ )); do
+      ui_sanitize "${_INFO_TVERS[$i]}"
+      _UI_TROWS+=("${_INFO_TOOLS[$i]}${UI_US}${_UI_S}")
+    done
+    ui_table "tools" "${#_INFO_TOOLS[@]} installed"
+  fi
+  return 0
 }
 
 ########################################
@@ -898,24 +1083,59 @@ cmd_list() {
 
   register_all_modules
 
-  echo "${BOLD}${BLUE}== All Modules (${MDOCTOR_OS_NAME}) ==${RESET}"
-  echo
+  # Piped/plain: one tab-separated record per module, no header —
+  #   type  name  risk  category  description
+  # Styled: one table per module type (lib/ui.sh ui_table).
+  local type title count note
+  for type in check cleanup diagnose fix; do
+    case "$type" in
+      check)    title="check modules";    count="$_REG_COUNT_CHECK";    note="all read-only" ;;
+      cleanup)  title="cleanup modules";  count="$_REG_COUNT_CLEANUP";  note="dry-run by default" ;;
+      diagnose) title="diagnose modules"; count="$_REG_COUNT_DIAGNOSE"; note="all read-only" ;;
+      *)        title="fix targets";      count="$_REG_COUNT_FIX";      note="change the system" ;;
+    esac
+    _list_rows "$type"
+    if is_truthy "$UI_STYLED"; then
+      _UI_TH=(name risk category description)
+      _UI_TP=(1 1 3 2)
+      _UI_TA=(l l l l)
+      _UI_THINT="mdoctor list | cat"
+      ui_border check
+      ui_table "$title" "${count} ${title#* }${UI_G_SEP}${note}"
+    else
+      ui_table ""
+    fi
+  done
+  if is_truthy "$UI_STYLED"; then
+    local _l
+    ui_wrap "$UI_WIDTH" "${MDOCTOR_OS_NAME}${UI_G_SEP}run one: mdoctor check -m <name>"
+    for _l in "${_UI_WRAP[@]}"; do
+      ui_emit "${UI_C_DIM}${_l}${UI_C_RESET}"
+    done
+  fi
+}
 
-  echo "${BOLD}Check Modules (${_REG_COUNT_CHECK} — all read-only):${RESET}"
-  list_modules_by_category check
-  echo
-
-  echo "${BOLD}Cleanup Modules (${_REG_COUNT_CLEANUP}):${RESET}"
-  list_modules_by_category cleanup
-  echo
-
-  echo "${BOLD}Diagnose Modules (${_REG_COUNT_DIAGNOSE} — all read-only):${RESET}"
-  list_modules_by_category diagnose
-  echo
-
-  echo "${BOLD}Fix Targets (${_REG_COUNT_FIX}):${RESET}"
-  list_modules_by_category fix
-  echo
+# _list_rows TYPE — the registry rows of TYPE (Hardware, System, Software
+# order) into _UI_TROWS. Styled rows carry a colored risk badge; plain
+# rows carry the bare risk word and the type as the first field.
+_list_rows() {
+  local type="$1" cat i=0
+  _UI_TROWS=()
+  for cat in Hardware System Software; do
+    i=0
+    while (( i < _MOD_COUNT )); do
+      if [ "${_MOD_CATS[$i]}" = "$cat" ] && [ "${_MOD_TYPES[$i]}" = "$type" ]; then
+        if is_truthy "$UI_STYLED"; then
+          ui_badge "${_MOD_RISKS[$i]}"
+          _UI_TROWS+=("${_MOD_NAMES[$i]}${UI_US}${_UI_B}${UI_US}${cat}${UI_US}${_MOD_DESCS[$i]}")
+        else
+          ui_sanitize_field "${_MOD_DESCS[$i]}"
+          _UI_TROWS+=("${type}${UI_US}${_MOD_NAMES[$i]}${UI_US}${_MOD_RISKS[$i]}${UI_US}${cat}${UI_US}${_UI_S}")
+        fi
+      fi
+      i=$((i + 1))
+    done
+  done
 }
 
 ########################################
@@ -956,8 +1176,7 @@ cmd_history() {
 
   source "${MDOCTOR_DIR}/lib/history.sh"
 
-  echo "${BOLD}${BLUE}== Health Score History ==${RESET}"
-  echo
+  # Piped: tab-separated records only (lib/history.sh history_show).
   history_show "$count"
 }
 
@@ -993,7 +1212,7 @@ cmd_diagnose() {
     esac
   done
 
-  echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
+  version_line
 
   # Source libraries
   source "${MDOCTOR_DIR}/lib/common.sh"
@@ -1106,7 +1325,16 @@ cmd_update() {
     echo "${DIM}[debug]${RESET} update remote=${remote} branch=${branch} channel=${channel} check_only=${check_only}"
   fi
 
-  echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
+  if is_truthy "$UI_STYLED"; then
+    ui_border fix
+    ui_box_top "mdoctor update" "v$(mdoctor_version_full)"
+    local _what="installs the update"
+    is_truthy "$check_only" && _what="check only, changes nothing"
+    ui_box_text "" 0 "channel ${channel}${UI_G_SEP}remote ${remote}${UI_G_SEP}${_what}"
+    ui_box_bottom
+  else
+    echo "${DIM}mdoctor v$(mdoctor_version_full)${RESET}"
+  fi
 
   if [ "$channel" = "main" ]; then
     update_from_branch "$remote" "$branch" "$remote_ref" "$check_only"
@@ -1115,6 +1343,22 @@ cmd_update() {
 
   update_from_tag "$remote" "$check_only"
   return $?
+}
+
+# update_say ok|warn|info MESSAGE — one update progress line: a status
+# glyph line on a styled terminal, the historical bare line otherwise.
+update_say() {
+  if is_truthy "$UI_STYLED"; then
+    local _m
+    case "$1" in
+      ok) _m="$CHECK" ;;
+      warn) _m="$WARN" ;;
+      *) _m="$INFO" ;;
+    esac
+    _status_line "$_m" "$2"
+  else
+    echo "$2"
+  fi
 }
 
 # Task 4.1 helpers: tag-channel self-update.
@@ -1168,7 +1412,7 @@ mdoctor_verify_tag() {
 update_from_tag() {
   local remote="$1" check_only="$2"
 
-  echo "Checking release tags from ${remote}..."
+  update_say info "Checking release tags from ${remote}..."
   # The fetch is a network call — timeout-capped (issue #101) with a
   # distinct timed-out report.
   local _fetch_rc=0
@@ -1202,11 +1446,11 @@ update_from_tag() {
   tag_short="$(git -C "$MDOCTOR_DIR" rev-parse --short "$tag_sha")"
 
   if [ "$local_sha" = "$tag_sha" ]; then
-    echo "Already up to date (${tag}, ${local_short})."
+    update_say ok "Already up to date (${tag}, ${local_short})."
     return 0
   fi
 
-  echo "Update available: ${local_short} -> ${tag} (${tag_short})"
+  update_say warn "Update available: ${local_short} -> ${tag} (${tag_short})"
 
   if is_truthy "$check_only"; then
     return 0
@@ -1223,13 +1467,13 @@ update_from_tag() {
     chmod +x "${MDOCTOR_DIR}"/fixes/*.sh 2>/dev/null || true
   fi
 
-  echo "Update complete: ${local_short} -> ${tag}"
+  update_say ok "Update complete: ${local_short} -> ${tag}"
 }
 
 update_from_branch() {
   local remote="$1" branch="$2" remote_ref="$3" check_only="$4"
 
-  echo "Checking updates from ${remote_ref}..."
+  update_say info "Checking updates from ${remote_ref}..."
 
   local _fetch_rc=0
   # Network call — timeout-capped (issue #101), distinct timed-out error.
@@ -1255,11 +1499,11 @@ update_from_branch() {
   remote_short="$(git -C "$MDOCTOR_DIR" rev-parse --short "$remote_sha")"
 
   if [ "$local_sha" = "$remote_sha" ]; then
-    echo "Already up to date (${local_short})."
+    update_say ok "Already up to date (${local_short})."
     return 0
   fi
 
-  echo "Update available: ${local_short} -> ${remote_short}"
+  update_say warn "Update available: ${local_short} -> ${remote_short}"
 
   if is_truthy "$check_only"; then
     return 0
@@ -1279,7 +1523,7 @@ update_from_branch() {
   local new_short
   new_short="$(git -C "$MDOCTOR_DIR" rev-parse --short HEAD 2>/dev/null || echo "$remote_short")"
 
-  echo "Update complete: ${local_short} -> ${new_short}"
+  update_say ok "Update complete: ${local_short} -> ${new_short}"
   echo "Current version: $("${MDOCTOR_DIR}"/mdoctor version 2>/dev/null || echo "mdoctor $(mdoctor_version_full)")"
 }
 
@@ -1292,6 +1536,11 @@ cmd_help() {
   reject_extra_args "$@" || return 1
 
   banner
+  help_show _cmd_help_body
+}
+
+# _cmd_help_body — the plain help text (help_show restyles it on a terminal).
+_cmd_help_body() {
   register_all_modules
   echo "Usage: ${BOLD}mdoctor${RESET} <command> [options]"
   echo
@@ -1372,8 +1621,13 @@ cmd_help() {
   echo "  MDOCTOR_BENCH_HOST               Host for the benchmark DNS + HTTPS probes (default: example.com)"
   echo "  MDOCTOR_BENCH_DIR                Disk benchmark scratch dir (default: per-user cache dir)"
   echo "  MDOCTOR_ASSUME_YES=true          Skip the clean --force confirmation (same as clean --yes)"
-  echo "  NO_COLOR                         Disable colored output (any non-empty value)"
+  echo "  NO_COLOR                         Disable colored output (any non-empty value; same as --no-color)"
   echo "  MDOCTOR_NO_COLOR                 Same as NO_COLOR"
+  echo "  FORCE_COLOR=1                    Styled output even when piped (NO_COLOR still wins)"
+  echo "  COLUMNS=N                        Layout width for styled output (default: terminal width)"
+  echo
+  echo "${BOLD}Global Options:${RESET}"
+  echo "  --no-color                       Disable colored output for this run (any command)"
   echo
   echo "${DIM}Documentation: https://github.com/luongnv89/mdoctor${RESET}"
 }
@@ -1391,6 +1645,10 @@ cmd_help() {
 # still prints that).
 cmd_orient() {
   banner
+  help_show _cmd_orient_body
+}
+
+_cmd_orient_body() {
   register_all_modules
   echo "Usage: ${BOLD}mdoctor${RESET} <command> [options]"
   echo
@@ -1408,6 +1666,14 @@ cmd_orient() {
 ########################################
 
 main() {
+  # --no-color is global (handled at startup): drop every occurrence so no
+  # command parser — reject_extra_args included — ever sees it.
+  local _args=() _a
+  for _a in "$@"; do
+    [ "$_a" = "--no-color" ] || _args+=("$_a")
+  done
+  set -- ${_args[@]+"${_args[@]}"}
+
   local command="${1:-}"
   shift 2>/dev/null || true
 

@@ -44,19 +44,19 @@ fix_disk() {
     used_before_kb=0
   fi
 
-  echo "${CYAN}[1/4]${RESET} Emptying Trash..."
+  say "${CYAN}[1/4]${RESET} Emptying Trash..."
   source "${MDOCTOR_DIR}/cleanups/trash.sh"
   clean_trash
 
-  echo "${CYAN}[2/4]${RESET} Cleaning user caches..."
+  say "${CYAN}[2/4]${RESET} Cleaning user caches..."
   source "${MDOCTOR_DIR}/cleanups/caches.sh"
   clean_user_caches
 
-  echo "${CYAN}[3/4]${RESET} Cleaning old logs..."
+  say "${CYAN}[3/4]${RESET} Cleaning old logs..."
   source "${MDOCTOR_DIR}/cleanups/logs.sh"
   clean_logs
 
-  echo "${CYAN}[4/4]${RESET} Purging system caches..."
+  say "${CYAN}[4/4]${RESET} Purging system caches..."
   local step_rc=0
   run_cmd_args sudo purge 2>/dev/null || step_rc=$?
 

@@ -133,8 +133,23 @@ run_single_cleanup_module() {
   if [ "$(get_module_risk "$selected_module" cleanup 2>/dev/null || true)" = "SAFE" ]; then
     _report_only=true
   fi
-  echo
-  if is_truthy "$_report_only"; then
+  # Styled terminal: the mode box and summary box (lib/clean_view.sh)
+  # replace the banner and the closing lines; plain output is unchanged.
+  log_view_begin
+  local _styled=false
+  if [ -n "$_LOG_VIEW" ]; then
+    _styled=true
+    # shellcheck source=/dev/null
+    source "${MDOCTOR_DIR}/lib/clean_view.sh"
+    _CV_MODS=() _CV_ACT=() _CV_FAIL=() _CV_SKIP=() _CV_RC=()
+    local _hdr_mode="$_run_mode"
+    is_truthy "$_report_only" && _hdr_mode=report-only
+    clean_view_header "mdoctor clean -m ${selected_module}" "$_hdr_mode" 1
+  fi
+  if is_truthy "$_styled"; then
+    :
+  elif is_truthy "$_report_only"; then
+    echo
     echo "${BOLD}== Cleanup module: ${selected_module} — report-only mode ==${RESET}"
     echo "This module only reports; it never deletes files."
   elif is_truthy "$selected_force"; then
@@ -221,7 +236,9 @@ run_single_cleanup_module() {
   local _dispatch_func
   _dispatch_func="$(get_module_func "$selected_module" cleanup 2>/dev/null || true)"
   if [ -n "$_dispatch_func" ] && declare -f "$_dispatch_func" >/dev/null 2>&1; then
+    is_truthy "$_styled" && clean_view_mod_begin
     "$_dispatch_func" || module_rc=$?
+    is_truthy "$_styled" && clean_view_mod_end "$selected_module" "$module_rc"
   else
     error "Unknown cleanup module: ${selected_module}"
     return 1
@@ -231,6 +248,27 @@ run_single_cleanup_module() {
 
   if is_truthy "$_owns_ledger"; then
     safety_print_run_summary
+  fi
+
+  if is_truthy "$_styled"; then
+    local _sv_mode="$_run_mode" _sv_freed=""
+    is_truthy "$_report_only" && _sv_mode=report-only
+    if is_truthy "$selected_force" && ! is_truthy "$_report_only"; then
+      local _sv_after=0
+      _sv_after="$(disk_used_kb 2>/dev/null)" || _sv_after="$_used_before_kb"
+      case "$_sv_after" in ''|*[!0-9]*) _sv_after="$_used_before_kb" ;; esac
+      _sv_freed=$(( _used_before_kb - _sv_after ))
+      [ "$_sv_freed" -lt 0 ] && _sv_freed=0
+    fi
+    local _sv_failed=""
+    [ "$module_rc" -ne 0 ] && _sv_failed="$selected_module"
+    clean_view_summary "$_sv_mode" "$module_rc" "${MDOCTOR_MODULE_ESTIMATE_KB:-}" "$_sv_freed" "$_sv_failed"
+    if [ "$module_rc" -eq 0 ]; then
+      op_session_end "ok"
+    else
+      op_session_end "error:${module_rc}"
+    fi
+    return "$module_rc"
   fi
 
   # Closing summary (issue #106): every cleanup run terminates with a

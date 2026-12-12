@@ -56,7 +56,7 @@ parse_common_args() {
         export MDOCTOR_DEBUG
         ;;
       --help|-h)
-        "$usage_fn"
+        help_show "$usage_fn"
         return 2
         ;;
       *)
@@ -118,6 +118,7 @@ usage_clean() {
   echo "  -m, --module <name>   Run only a specific cleanup module"
   echo "  -i, --interactive     Interactively choose cleanup modules"
   echo "  -y, --yes             Skip the --force confirmation (needed on a non-tty)"
+  echo "  --verbose             Terminal view: full timestamped log lines (not condensed)"
   echo "  --debug               Enable structured debug diagnostics"
   echo "  -h, --help            Show this help"
   echo
@@ -200,4 +201,187 @@ usage_update() {
   echo "  MDOCTOR_CHANNEL         Same as --channel (default: stable)"
   echo "  MDOCTOR_REQUIRE_TAG_SIGNATURE"
   echo "                          Refuse unsigned release tags (default: false)"
+}
+
+########################################
+# STYLED HELP
+########################################
+# Help text is written once, as the plain text every pipe, test and doc
+# example sees. On a styled terminal help_show re-renders those same
+# lines: headings in the title role, command/flag/variable names in the
+# accent role, risk badges in their level colors, comments dim, and every
+# description wrapped to the width under its own column (or under a
+# 6-cell indent when the column leaves too little room).
+
+# _help_badges LINE — color every [SAFE]/[LOW]/[MED]/[HIGH] token, into _UI_S.
+_help_badges() {
+  local s="$1" out="" tok
+  while :; do
+    case "$s" in
+      *"["*"]"*)
+        out="${out}${s%%"["*}"
+        s="${s#*"["}"
+        tok="${s%%"]"*}"
+        s="${s#*"]"}"
+        case "$tok" in
+          SAFE|LOW|MED|HIGH) ui_badge "$tok"; out="${out}${_UI_B}" ;;
+          *) out="${out}[${tok}]" ;;
+        esac
+        ;;
+      *) out="${out}${s}"; break ;;
+    esac
+  done
+  _UI_S="$out"
+}
+
+# _help_emit_wrapped INDENT TEXT STYLE — wrap TEXT at the width under
+# INDENT cells; STYLE is "dim", "title" or "" (badges colored unless dim).
+_help_emit_wrapped() {
+  local indent="$1" text="$2" style="${3:-}" pad l
+  ui_rep " " "$indent"; pad="$_UI_R"
+  ui_wrap $(( UI_WIDTH - indent )) "$text"
+  for l in "${_UI_WRAP[@]}"; do
+    case "$style" in
+      dim) printf '%s\n' "${pad}${UI_C_DIM}${l}${UI_C_RESET}" ;;
+      title) _help_badges "$l"; printf '%s\n' "${pad}${UI_C_TITLE}${_UI_S}${UI_C_RESET}" ;;
+      *) _help_badges "$l"; printf '%s\n' "${pad}${_UI_S}" ;;
+    esac
+  done
+}
+
+# _help_row INDENT NAME GAP TEXT — "name  description" with the
+# description wrapped under its own column, or under a 4-cell deeper
+# indent on its own lines when the column leaves under 20 cells.
+_help_row() {
+  local indent="$1" name="$2" gap="$3" rest="$4" style="" nstyled col
+  case "$rest" in "# "*) style=dim ;; esac
+  case "$name" in
+    *:) nstyled="${UI_C_DIM}${name}${UI_C_RESET}" ;;
+    *)  nstyled="${UI_C_ACCENT}${name}${UI_C_RESET}" ;;
+  esac
+  col=$(( indent + ${#name} + ${#gap} ))
+  ui_rep " " "$indent"
+  local lead="$_UI_R"
+  if [ $(( UI_WIDTH - col )) -lt 20 ]; then
+    # Narrow: the name on its own line(s) — a name wider than the line
+    # breaks at the width — then the description 4 cells deeper.
+    local nl
+    ui_wrap $(( UI_WIDTH - indent )) "$name"
+    for nl in "${_UI_WRAP[@]}"; do
+      case "$name" in
+        *:) printf '%s\n' "${lead}${UI_C_DIM}${nl}${UI_C_RESET}" ;;
+        *)  printf '%s\n' "${lead}${UI_C_ACCENT}${nl}${UI_C_RESET}" ;;
+      esac
+    done
+    _help_emit_wrapped $(( indent + 4 )) "$rest" "$style"
+    return 0
+  fi
+  local first=1 l pad
+  ui_rep " " "$col"; pad="$_UI_R"
+  ui_wrap $(( UI_WIDTH - col )) "$rest"
+  for l in "${_UI_WRAP[@]}"; do
+    if [ "$style" = dim ]; then
+      l="${UI_C_DIM}${l}${UI_C_RESET}"
+    else
+      _help_badges "$l"; l="$_UI_S"
+    fi
+    if [ "$first" -eq 1 ]; then
+      printf '%s\n' "${lead}${nstyled}${gap}${l}"
+      first=0
+    else
+      printf '%s\n' "${pad}${l}"
+    fi
+  done
+}
+
+# help_render — stdin plain help lines → styled help on stdout. Runs of
+# unindented prose lines are rejoined into one paragraph before wrapping.
+help_render() {
+  local line indent body name rest gap para=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    ui_strip "$line"; line="$_UI_S"
+    body="${line#"${line%%[! ]*}"}"
+    indent=$(( ${#line} - ${#body} ))
+    # Prose: unindented, not a heading or usage line — buffer it.
+    if [ -n "$line" ] && [ "$indent" -eq 0 ]; then
+      case "$line" in
+        "Usage: "*|*:) ;;
+        [a-z\(]*)
+          # Lowercase start: the previous sentence continues — join it.
+          if [ -n "$para" ]; then para="${para} ${line}"; else para="$line"; fi
+          continue
+          ;;
+        *)
+          [ -n "$para" ] && _help_emit_wrapped 0 "$para"
+          para="$line"
+          continue
+          ;;
+      esac
+    fi
+    if [ -n "$para" ]; then
+      _help_emit_wrapped 0 "$para"
+      para=""
+    fi
+    if [ -z "$line" ]; then
+      printf '\n'
+      continue
+    fi
+    if [ "$indent" -eq 0 ]; then
+      case "$line" in
+        "Usage: "*)
+          ui_wrap $(( UI_WIDTH - 7 )) "${line#Usage: }"
+          local ul ufirst=1
+          for ul in "${_UI_WRAP[@]}"; do
+            if [ "$ufirst" -eq 1 ]; then
+              printf '%s\n' "${UI_C_TITLE}Usage:${UI_C_RESET} ${UI_C_ACCENT}${ul}${UI_C_RESET}"
+              ufirst=0
+            else
+              printf '%s\n' "       ${UI_C_ACCENT}${ul}${UI_C_RESET}"
+            fi
+          done
+          ;;
+        *) _help_emit_wrapped 0 "$line" title ;;
+      esac
+      continue
+    fi
+    name="" rest="" gap=""
+    case "$body" in
+      *"  "*)
+        name="${body%%"  "*}"
+        rest="${body#"$name"}"
+        gap="${rest%%[! ]*}"
+        rest="${rest#"$gap"}"
+        ;;
+    esac
+    if [ -z "$name" ] || [ -z "$rest" ]; then
+      # "Label: a, b, c" lines hang under the text after the label.
+      case "$body" in
+        *": "*)
+          name="${body%%" "*}"
+          case "$name" in
+            *:) rest="${body#"$name" }"; gap=" " ;;
+            *) name="" ;;
+          esac
+          ;;
+        *) name="" ;;
+      esac
+    fi
+    if [ -z "$name" ] || [ -z "$rest" ]; then
+      _help_emit_wrapped "$indent" "$body"
+      continue
+    fi
+    _help_row "$indent" "$name" "$gap" "$rest"
+  done
+  [ -n "$para" ] && _help_emit_wrapped 0 "$para"
+  return 0
+}
+
+# help_show FN [ARGS...] — run a help printer; restyle it on a styled
+# terminal, pass it through untouched everywhere else.
+help_show() {
+  if is_truthy "${UI_STYLED:-false}" && declare -f help_render >/dev/null 2>&1; then
+    "$@" | help_render
+  else
+    "$@"
+  fi
 }

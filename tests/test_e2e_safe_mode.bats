@@ -180,9 +180,11 @@ _run_fail() {
 @test "e2e: list command" {
   local out
   out=$(_run_ok "list" ./mdoctor list)
-  assert_contains "$out" "Check Modules"
-  assert_contains "$out" "Cleanup Modules"
-  assert_contains "$out" "Fix Targets"
+  # Piped: one tab-separated record per module, the type first.
+  local t
+  for t in check cleanup diagnose fix; do
+    grep -q "^${t}"$'\t' "$out" || fail "no ${t} record in mdoctor list"
+  done
 }
 
 @test "e2e: info command" {
@@ -295,7 +297,12 @@ PYEOF
 
 @test "e2e: history command" {
   local out
-  out=$(_run_ok "history" ./mdoctor history) && assert_contains "$out" "Health Score History"
+  out=$(_run_ok "history" ./mdoctor history) || fail "history failed"
+  # Piped: six tab-separated fields per run (or the no-history note).
+  if ! grep -q "No history yet" "$out"; then
+    awk -F'\t' 'NF != 6 && !/^Warning: / {bad=1} END {exit bad}' "$out" \
+      || fail "history record without six fields: $(cat "$out")"
+  fi
 }
 
 @test "e2e: debug mode" {

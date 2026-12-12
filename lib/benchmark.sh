@@ -208,11 +208,78 @@ _bench_dd_iflag_direct() {
   dd if="${1-}" of=/dev/null bs="${2:-1M}" count=1 iflag=direct 2>/dev/null
 }
 
+# _bench_section N TITLE — a section heading: a numbered rule when
+# styled, the historical "N. Title" line otherwise.
+_bench_section() {
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_emit ""
+    ui_rule "$2" "$1/3"
+  else
+    echo "${BOLD}$1. $2${RESET}"
+  fi
+}
+
+# _bench_row LABEL VALUE — one result line ("  label  value"); styled
+# values wrap under their own column.
+_bench_row() {
+  if ! is_truthy "${UI_STYLED:-false}"; then
+    printf "  %-20s %s\n" "$1" "$2"
+    return 0
+  fi
+  local label="${1%:}" pad first=true l
+  ui_pad "$label" 16
+  ui_sanitize "$2"
+  ui_wrap $(( UI_WIDTH - 20 )) "$_UI_S"
+  ui_rep " " 20; pad="$_UI_R"
+  for l in "${_UI_WRAP[@]}"; do
+    if is_truthy "$first"; then
+      ui_emit "  ${UI_C_DIM}${_UI_P}${UI_C_RESET}  ${l}"
+      first=false
+    else
+      ui_emit "${pad}${l}"
+    fi
+  done
+}
+
+# _bench_plain_echo — the blank separator line of the plain report.
+_bench_plain_echo() {
+  is_truthy "${UI_STYLED:-false}" || echo
+}
+
+# _bench_results_styled W R DNS CPU — the results table.
+_bench_results_styled() {
+  local w="$1" r="$2" dns="$3" cpu="$4"
+  case "$w" in ''|*[!0-9.]*) ;; *) w="${w} MB/s" ;; esac
+  case "$r" in ''|*[!0-9.]*) ;; *) r="${r} MB/s" ;; esac
+  case "$dns" in ''|*[!0-9]*) ;; *) dns="${dns} ms" ;; esac
+  [ "$cpu" = skipped ] || cpu="${cpu}s"
+  _UI_TH=(test result)
+  _UI_TP=(1 1)
+  _UI_TA=(l r)
+  _UI_THINT=""
+  _UI_TROWS=(
+    "disk write (${MDOCTOR_BENCH_DISK_MB} MB)${UI_US}${w:-n/a}"
+    "disk read (${MDOCTOR_BENCH_DISK_MB} MB)${UI_US}${r:-n/a}"
+    "DNS resolution${UI_US}${dns:-n/a}"
+    "CPU gzip (10 MB)${UI_US}${cpu}"
+  )
+  ui_emit ""
+  ui_border diagnose
+  ui_table "results" "4 tests"
+}
+
 run_benchmark() {
-  echo "${BOLD}${BLUE}== System Benchmark ==${RESET}"
-  echo
-  echo "Running disk, network, and CPU benchmarks..."
-  echo
+  if is_truthy "${UI_STYLED:-false}"; then
+    ui_border diagnose
+    ui_box_top "mdoctor benchmark"
+    ui_box_text "" 0 "disk${UI_G_SEP}network${UI_G_SEP}CPU${UI_G_SEP}read-only (a scratch file is removed after)"
+    ui_box_bottom
+  else
+    echo "${BOLD}${BLUE}== System Benchmark ==${RESET}"
+    echo
+    echo "Running disk, network, and CPU benchmarks..."
+    echo
+  fi
 
   local bs
   # macOS dd uses lowercase 'm' for megabytes; Linux uses uppercase 'M'
@@ -258,13 +325,13 @@ run_benchmark() {
   ########################################
   # DISK I/O
   ########################################
-  echo "${BOLD}1. Disk I/O${RESET}"
+  _bench_section 1 "Disk I/O"
 
   local w_start w_end w_elapsed w_speed r_start r_end r_elapsed r_speed
   if [ -n "$disk_skip" ]; then
     w_speed="skipped"
     r_speed="skipped"
-    printf "  %-20s %s\n" "Write/Read:" "skipped — $disk_skip"
+    _bench_row "Write/Read:" "skipped — $disk_skip"
   else
     local disk_file="${tmp_dir}/bench_disk"
 
@@ -309,19 +376,19 @@ run_benchmark() {
 
     rm -f "$disk_file"
 
-    printf "  %-20s %s\n" "Write (${MDOCTOR_BENCH_DISK_MB} MB):" "${w_speed} MB/s (${w_elapsed}s)"
+    _bench_row "Write (${MDOCTOR_BENCH_DISK_MB} MB):" "${w_speed} MB/s (${w_elapsed}s)"
     if [ "$r_speed" = "skipped" ]; then
-      printf "  %-20s %s\n" "Read (${MDOCTOR_BENCH_DISK_MB} MB):" "skipped — no page-cache bypass available (needs iflag=direct or purge)"
+      _bench_row "Read (${MDOCTOR_BENCH_DISK_MB} MB):" "skipped — no page-cache bypass available (needs iflag=direct or purge)"
     else
-      printf "  %-20s %s\n" "Read (${MDOCTOR_BENCH_DISK_MB} MB):" "${r_speed} MB/s (${r_elapsed}s)"
+      _bench_row "Read (${MDOCTOR_BENCH_DISK_MB} MB):" "${r_speed} MB/s (${r_elapsed}s)"
     fi
   fi
-  echo
+  _bench_plain_echo
 
   ########################################
   # NETWORK
   ########################################
-  echo "${BOLD}2. Network${RESET}"
+  _bench_section 2 "Network"
 
   # One documented, configurable external host for both probes
   # (issue #103): MDOCTOR_BENCH_HOST, default example.com. The fetch
@@ -336,9 +403,9 @@ run_benchmark() {
   dns_end=$(_bench_time)
   dns_ms=$(awk -v s="$dns_start" -v e="$dns_end" 'BEGIN {printf "%.0f", (e-s)*1000}')
   if [ "$_dns_rc" -eq 124 ]; then
-    printf "  %-20s %s\n" "DNS resolution:" "timed out (timeout ${MDOCTOR_DNS_TIMEOUT_S}s)"
+    _bench_row "DNS resolution:" "timed out (timeout ${MDOCTOR_DNS_TIMEOUT_S}s)"
   else
-    printf "  %-20s %s\n" "DNS resolution:" "${dns_ms}ms"
+    _bench_row "DNS resolution:" "${dns_ms}ms"
   fi
 
   # Small file download speed — `curl -m 10` hard cap (issue #101): the
@@ -351,17 +418,17 @@ run_benchmark() {
     dl_end=$(_bench_time)
     dl_elapsed=$(_bench_elapsed "$dl_start" "$dl_end")
     if [ "$_dl_rc" -eq 28 ]; then
-      printf "  %-20s %s\n" "HTTPS fetch:" "timed out (curl -m 10)"
+      _bench_row "HTTPS fetch:" "timed out (curl -m 10)"
     else
-      printf "  %-20s %s\n" "HTTPS fetch:" "${dl_elapsed}s (${bench_host})"
+      _bench_row "HTTPS fetch:" "${dl_elapsed}s (${bench_host})"
     fi
   fi
-  echo
+  _bench_plain_echo
 
   ########################################
   # CPU
   ########################################
-  echo "${BOLD}3. CPU${RESET}"
+  _bench_section 3 "CPU"
 
   # Compress 10MB random data via gzip — staged in the same scratch dir
   # (the file is input data, not the measurement target, so a
@@ -369,7 +436,7 @@ run_benchmark() {
   local c_start c_end c_elapsed
   if [ -z "$tmp_dir" ]; then
     c_elapsed="skipped"
-    printf "  %-20s %s\n" "gzip 10 MB:" "skipped — no scratch dir"
+    _bench_row "gzip 10 MB:" "skipped — no scratch dir"
   else
     local cpu_file="${tmp_dir}/bench_cpu"
     dd if=/dev/urandom of="$cpu_file" bs="$bs" count=10 2>/dev/null
@@ -378,12 +445,19 @@ run_benchmark() {
     gzip -c "$cpu_file" > /dev/null
     c_end=$(_bench_time)
     c_elapsed=$(_bench_elapsed "$c_start" "$c_end")
-    printf "  %-20s %s\n" "gzip 10 MB:" "${c_elapsed}s"
+    _bench_row "gzip 10 MB:" "${c_elapsed}s"
 
     rm -f "$cpu_file"
   fi
 
-  echo
+  _bench_plain_echo
+  if is_truthy "${UI_STYLED:-false}"; then
+    _bench_results_styled "$w_speed" "$r_speed" "$dns_ms" "$c_elapsed"
+    _bench_cleanup_tmp
+    _BENCH_TMP_DIR=""
+    unregister_exit_hook _bench_cleanup_tmp
+    return 0
+  fi
   echo "${BOLD}Results Summary${RESET}"
   echo "  ┌──────────────────────┬──────────────────┐"
   printf "  │ %-20s │ %-16s │\n" "Test" "Result"

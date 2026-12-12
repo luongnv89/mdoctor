@@ -49,7 +49,7 @@ teardown_file() {
   esac
   ./mdoctor list >"$TMPHOME/retired-list.out" 2>&1
   assert_not_contains "$TMPHOME/retired-list.out" "clean_dev_stuff"
-  if grep -q '^ *dev ' "$TMPHOME/retired-list.out"; then
+  if awk -F'\t' '$2 == "dev"' "$TMPHOME/retired-list.out" | grep -q .; then
     fail "dev still listed in mdoctor list"
   fi
 }

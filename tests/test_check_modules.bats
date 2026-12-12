@@ -98,8 +98,9 @@ teardown_file() {
   # list — a newly registered check module is covered automatically, and
   # each platform only runs its own applicable modules.
   local mods
-  mods="$(./mdoctor list | sed -n '/^Check Modules/,/^Cleanup Modules/p' \
-    | grep -E '^    [a-z_]+ +\[[A-Z]+\]' | awk '{print $1}')" || mods=""
+  # Piped list output is one tab-separated record per module:
+  # type, name, risk, category, description.
+  mods="$(./mdoctor list | awk -F'\t' '$1 == "check" {print $2}')" || mods=""
   [ -n "$mods" ] || fail "no check modules parsed from 'mdoctor list'"
 
   local m rc=0

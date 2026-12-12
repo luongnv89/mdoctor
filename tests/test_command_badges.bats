@@ -76,13 +76,15 @@ _load_registry() {
 @test "list shows the diagnose module at a read-only badge" {
   ./mdoctor list >"$TEST_TMP/list.out" 2>&1
   local dline
-  dline="$(grep 'diagnose' "$TEST_TMP/list.out")"
+  # Piped: type<TAB>name<TAB>risk<TAB>category<TAB>description.
+  dline="$(awk -F'\t' '$1 == "diagnose"' "$TEST_TMP/list.out")"
+  [ -n "$dline" ] || fail "no diagnose row in mdoctor list"
   case "$dline" in
-    *"[SAFE]"*) ;;
-    *) fail "diagnose row not badged [SAFE]: $dline" ;;
+    *$'\t'SAFE$'\t'*) ;;
+    *) fail "diagnose row not rated SAFE: $dline" ;;
   esac
   case "$dline" in
-    *"[HIGH]"*) fail "diagnose still badged [HIGH]: $dline" ;;
+    *$'\t'HIGH$'\t'*) fail "diagnose still rated HIGH: $dline" ;;
     *) ;;
   esac
 }
