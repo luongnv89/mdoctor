@@ -29,8 +29,12 @@ APT_ARCHIVES_DIR="${MDOCTOR_APT_ARCHIVES_DIR:-/var/cache/apt/archives}"
 # failed or timed out — never read as "none"), and APT_AUTOREMOVE_PKGS to
 # the space-separated package names. Call bare, never inside $(...), so
 # the memo reaches the module run after the pre-flight.
-APT_AUTOREMOVE_STATE=""
-APT_AUTOREMOVE_PKGS=""
+# Reset only on the first source: `clean -m apt` sources this file in the
+# pre-flight and again to run it, and the memo must survive that.
+if ! declare -f apt_autoremove_candidates >/dev/null 2>&1; then
+  APT_AUTOREMOVE_STATE=""
+  APT_AUTOREMOVE_PKGS=""
+fi
 apt_autoremove_candidates() {
   [ -n "$APT_AUTOREMOVE_STATE" ] && return 0
   APT_AUTOREMOVE_STATE=unknown

@@ -66,6 +66,8 @@ _run_apt() {
     source cleanups/apt.sh
     op_session_start test
     apt_preflight_autoremove_line "  - %s"
+    # clean -m apt sources the module again after the pre-flight.
+    source cleanups/apt.sh
     clean_apt_cache; echo "rc=$?"
     echo "changes=$OP_ACTION_COUNT"
   ' >"$T/out" 2>&1
