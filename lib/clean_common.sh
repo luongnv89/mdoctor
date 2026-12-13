@@ -93,6 +93,8 @@ run_single_cleanup_module() {
   local module_list="$1"
   local selected_module="$2"
   local selected_force="$3"
+  # Issue #288: set true only when the user declines the --force prompt.
+  MDOCTOR_CLEAN_CANCELLED=false
 
   if ! is_valid_cleanup_module "$module_list" "$selected_module"; then
     error "Unknown cleanup module: ${selected_module}"
@@ -189,7 +191,14 @@ run_single_cleanup_module() {
     # Issue #288: the gate's code is returned as is — MDOCTOR_RC_CANCELLED
     # for a deliberate "n", which cmd_clean and the interactive driver
     # report as a cancel, never as an error.
-    confirm_destructive_execution "cleanup module ${selected_module}" || return $?
+    # The flag, not the code alone, marks the cancel: a module command may
+    # itself exit with the same number.
+    local _confirm_rc=0
+    confirm_destructive_execution "cleanup module ${selected_module}" || _confirm_rc=$?
+    if [ "$_confirm_rc" -ne 0 ]; then
+      [ "$_confirm_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] && MDOCTOR_CLEAN_CANCELLED=true
+      return "$_confirm_rc"
+    fi
   elif ! is_truthy "$_report_only"; then
     # Issue #263: a dry-run sizes the same targets as the force pre-flight
     # (stdout discarded) so its closing summary quotes the same estimate.
@@ -472,7 +481,7 @@ run_interactive_cleanup() {
     picked=$((picked + 1))
     run_single_cleanup_module "$module_list" "$selected_module" "$force" || module_rc=$?
     # Issue #288: a declined confirmation is a cancel, not an error.
-    if [ "$module_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ]; then
+    if is_truthy "$MDOCTOR_CLEAN_CANCELLED"; then
       cancelled=$((cancelled + 1))
       continue
     fi

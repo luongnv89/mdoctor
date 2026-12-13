@@ -676,7 +676,7 @@ cmd_clean() {
     cmd_clean_check_module "$cleanup_list" "$module" || return 1
     # Issue #288: a declined confirmation (MDOCTOR_RC_CANCELLED) exits 0.
     run_single_cleanup_module "$cleanup_list" "$module" "$force" ||
-      { local _rc=$?; [ "$_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] || return "$_rc"; }
+      { local _rc=$?; is_truthy "${MDOCTOR_CLEAN_CANCELLED:-false}" || return "$_rc"; }
     return 0
   fi
   if is_truthy "$interactive"; then

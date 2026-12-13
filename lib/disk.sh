@@ -173,9 +173,10 @@ format_size_kb() {
 }
 
 # file_apparent_kb FILE — apparent size of a regular file in KB (rounded
-# up), from its byte length (`wc -c`, which stats a regular file rather
-# than reading it). Unlike du it reports a sparse file at its full size —
-# the size `find -size` matched on. Prints only on success.
+# up), from its byte length (`wc -c`: GNU and BSD wc stat a regular file
+# instead of reading it; BusyBox wc may read it through). Unlike du it
+# reports a sparse file at its full size — the size `find -size` matched
+# on. Prints only on success.
 file_apparent_kb() {
   local f="${1-}" bytes=""
   [ -f "$f" ] && [ -r "$f" ] || return "$MDOCTOR_SIZE_ERR_NO_TARGET"
