@@ -144,12 +144,59 @@ _unreadable_whitelist() {
     bash -c 'source lib/constants.sh; source lib/platform.sh; source lib/common.sh;
       source lib/safety.sh
       cleanup_whitelist_state; echo "state_rc=$?"
-      is_whitelisted_cleanup_path "$HOME/.cache/anything" && echo protected
+      is_whitelisted_cleanup_path "$HOME/.cache/anything"; echo "wl_rc=$?"
       cleanup_whitelist_has_descendant "$HOME/.cache" && echo parent-protected' \
     >"$out" 2>&1 || rc=$?
   assert_contains "$out" "is a directory"
   assert_contains "$out" "state_rc=1"
-  assert_contains "$out" "protected"
+  assert_contains "$out" "wl_rc=0"
   assert_contains "$out" "parent-protected"
   assert_contains "$out" "treating every path as protected"
+}
+
+@test "an invalid whitelist is not cached as empty: a later non-dry-run in the same process protects every path" {
+  local out="$TMPHOME/dry_then_force.out"
+  MDOCTOR_CLEANUP_WHITELIST_FILE="$TMPHOME/wl-dir" HOME="$TMPHOME" DRY_RUN=true \
+    bash -c 'source lib/constants.sh; source lib/platform.sh; source lib/common.sh;
+      source lib/safety.sh
+      is_whitelisted_cleanup_path "$HOME/.cache/a"; echo "dry_rc=$?"
+      is_whitelisted_cleanup_path "$HOME/.cache/b"; echo "dry2_rc=$?"
+      DRY_RUN=false
+      is_whitelisted_cleanup_path "$HOME/.cache/c"; echo "force_rc=$?"
+      is_whitelisted_cleanup_path "$HOME/.cache/d"; echo "force2_rc=$?"' \
+    >"$out" 2>&1 || true
+  assert_contains "$out" "dry_rc=1"
+  assert_contains "$out" "force_rc=0"
+  assert_contains "$out" "force2_rc=0"
+  [ "$(grep -c 'this preview ignores it' "$out")" -eq 1 ] || { cat "$out"; fail "expected one preview warning"; }
+  [ "$(grep -c 'treating every path as protected' "$out")" -eq 1 ] || { cat "$out"; fail "expected one protect warning"; }
+}
+
+@test "--force refuses a whitelist whose grandparent directory is not searchable" {
+  if [ "$(id -u)" -eq 0 ]; then
+    skip "root searches mode-000 directories"
+  fi
+  local victim rc=0 cfg="$TMPHOME/cfg-locked" out="$TMPHOME/grandparent_force.out"
+  victim="$(_victim grandparent_force.txt)"
+  mkdir -p "$cfg/mdoctor"
+  chmod 000 "$cfg"
+  MDOCTOR_CLEANUP_WHITELIST_FILE="$cfg/mdoctor/wl" HOME="$TMPHOME" \
+    ./mdoctor clean -m trash --force --yes </dev/null >"$out" 2>&1 || rc=$?
+  chmod 700 "$cfg"
+  [ "$rc" -eq 1 ] || { cat "$out"; fail "expected exit 1, got $rc"; }
+  assert_contains "$out" "error: cleanup whitelist '$cfg/mdoctor/wl' cannot be checked"
+  assert_contains "$out" "refusing --force"
+  assert_file_exists "$victim"
+}
+
+@test "an absent whitelist under read-only (0500) directories is still treated as empty" {
+  local ro="$TMPHOME/cfg-ro" out="$TMPHOME/ro_state.out"
+  mkdir -p "$ro/mdoctor"
+  chmod 500 "$ro/mdoctor" "$ro"
+  MDOCTOR_CLEANUP_WHITELIST_FILE="$ro/mdoctor/missing/wl" \
+    bash -c 'source lib/constants.sh; source lib/platform.sh; source lib/common.sh;
+      source lib/safety.sh
+      cleanup_whitelist_state; echo "state_rc=$?"' >"$out" 2>&1 || true
+  chmod 700 "$ro" "$ro/mdoctor"
+  assert_contains "$out" "state_rc=0"
 }

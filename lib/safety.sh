@@ -39,6 +39,7 @@ MDOCTOR_CLEANUP_WHITELIST_FILE="${MDOCTOR_CLEANUP_WHITELIST_FILE:-${HOME}/.confi
 _MDOCTOR_WHITELIST_LOADED=false
 _MDOCTOR_WHITELIST=()
 _MDOCTOR_WHITELIST_PROTECT_ALL=false
+_MDOCTOR_WHITELIST_WARNED="${_MDOCTOR_WHITELIST_WARNED-}"
 
 _safety_log() {
   if declare -f log >/dev/null 2>&1; then
@@ -388,9 +389,12 @@ _normalize_path() {
 # #113). Returns 1 and prints the reason when the path exists but cannot
 # be read as a whitelist: the user configured protection mdoctor cannot
 # honour, so a forced run must fail closed. -d/-f are tested before -r
-# and the file is never opened here (a FIFO would block). A parent that
-# is not searchable hides whether the file exists ([ -e ] is false), so it
-# counts as invalid too rather than as "absent".
+# and the file is never opened here (a FIFO would block). An ancestor
+# that is not searchable hides whether the file exists ([ -e ] is false),
+# so it counts as invalid too rather than as "absent": walk up to the
+# nearest ancestor that exists (every one above it was searched to reach
+# it) and check that one. An absent file under searchable directories,
+# including read-only (0500) ones, stays "absent" (issue #113).
 cleanup_whitelist_state() {
   local file="${MDOCTOR_CLEANUP_WHITELIST_FILE-}"
   [ -n "$file" ] || return 0
@@ -407,11 +411,22 @@ cleanup_whitelist_state() {
     echo "is not a regular file"
     return 1
   fi
-  local dir="${file%/*}"
-  [ "$dir" = "$file" ] && dir="."
-  [ -n "$dir" ] || dir="/"
+  local dir="$file"
+  while :; do
+    case "$dir" in
+      */*)
+        dir="${dir%/*}"
+        [ -n "$dir" ] || dir="/"
+        ;;
+      *) dir="." ;;
+    esac
+    [ -e "$dir" ] && break
+    case "$dir" in
+      /|.) break ;;
+    esac
+  done
   if [ -d "$dir" ] && [ ! -x "$dir" ]; then
-    echo "cannot be checked (its directory is not searchable)"
+    echo "cannot be checked (a directory on its path is not searchable)"
     return 1
   fi
   return 0
@@ -517,18 +532,25 @@ load_cleanup_whitelist() {
   # the backstop for any caller that skipped the gate: outside dry-run
   # every path counts as protected (nothing can be deleted against an
   # unknown whitelist). A dry-run deletes nothing, so its preview runs as
-  # if the whitelist were empty, with one warning saying so.
+  # if the whitelist were empty, with one warning saying so. The loaded
+  # flag stays unset here, so the verdict is re-read on every call: a
+  # later DRY_RUN=false in the same process never deletes against the
+  # empty list a preview used. _MDOCTOR_WHITELIST_WARNED keeps each
+  # mode's warning to one line per process.
   local _wl_why=""
   if ! _wl_why="$(cleanup_whitelist_state)"; then
     local _wl_dry=0
     is_dry_run 2>/dev/null || _wl_dry=$?
     if [ "$_wl_dry" -eq 1 ]; then
       _MDOCTOR_WHITELIST_PROTECT_ALL=true
-      echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${_wl_why} — treating every path as protected" >&2
-    else
+      if [ "$_MDOCTOR_WHITELIST_WARNED" != "protect" ]; then
+        _MDOCTOR_WHITELIST_WARNED="protect"
+        echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${_wl_why} — treating every path as protected" >&2
+      fi
+    elif [ "$_MDOCTOR_WHITELIST_WARNED" != "preview" ]; then
+      _MDOCTOR_WHITELIST_WARNED="preview"
       echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${_wl_why} — this preview ignores it; --force will refuse to run until it is fixed" >&2
     fi
-    _MDOCTOR_WHITELIST_LOADED=true
     return 0
   fi
 
