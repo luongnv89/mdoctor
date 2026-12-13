@@ -38,6 +38,8 @@ MDOCTOR_SAFE_ERR_RUNTIME_FAILURE=26
 MDOCTOR_CLEANUP_WHITELIST_FILE="${MDOCTOR_CLEANUP_WHITELIST_FILE:-${HOME}/.config/mdoctor/cleanup_whitelist}"
 _MDOCTOR_WHITELIST_LOADED=false
 _MDOCTOR_WHITELIST=()
+_MDOCTOR_WHITELIST_PROTECT_ALL=false
+_MDOCTOR_WHITELIST_WARNED="${_MDOCTOR_WHITELIST_WARNED-}"
 
 _safety_log() {
   if declare -f log >/dev/null 2>&1; then
@@ -381,9 +383,98 @@ _normalize_path() {
   fi
 }
 
+# cleanup_whitelist_state — the one verdict on MDOCTOR_CLEANUP_WHITELIST_FILE
+# (issue #288). Returns 0 and prints nothing when the file is a readable
+# regular file or is absent (an absent whitelist is an empty one, issue
+# #113). Returns 1 and prints the reason when the path exists but cannot
+# be read as a whitelist: the user configured protection mdoctor cannot
+# honour, so a forced run must fail closed. -d/-f are tested before -r
+# and the file is never opened here (a FIFO would block). An ancestor
+# that is not searchable hides whether the file exists ([ -e ] is false),
+# so it counts as invalid too rather than as "absent": walk up to the
+# nearest ancestor that exists (every one above it was searched to reach
+# it) and check that one. An absent file under searchable directories,
+# including read-only (0500) ones, stays "absent" (issue #113).
+cleanup_whitelist_state() {
+  local file="${MDOCTOR_CLEANUP_WHITELIST_FILE-}"
+  [ -n "$file" ] || return 0
+  if [ -d "$file" ]; then
+    echo "is a directory"
+    return 1
+  fi
+  if [ -f "$file" ]; then
+    [ -r "$file" ] && return 0
+    echo "is unreadable"
+    return 1
+  fi
+  if [ -e "$file" ]; then
+    echo "is not a regular file"
+    return 1
+  fi
+  local dir="$file"
+  while :; do
+    case "$dir" in
+      */*)
+        dir="${dir%/*}"
+        [ -n "$dir" ] || dir="/"
+        ;;
+      *) dir="." ;;
+    esac
+    [ -e "$dir" ] && break
+    case "$dir" in
+      /|.) break ;;
+    esac
+  done
+  if [ -d "$dir" ] && [ ! -x "$dir" ]; then
+    echo "cannot be checked (a directory on its path is not searchable)"
+    return 1
+  fi
+  return 0
+}
+
+# cleanup_whitelist_force_gate — refuse a forced (destructive) run when the
+# whitelist exists but is unusable (issue #288). Called before the
+# pre-flight and the confirmation prompt, so --yes cannot bypass it.
+cleanup_whitelist_force_gate() {
+  local why=""
+  why="$(cleanup_whitelist_state)" && return 0
+  echo "error: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${why} — fix it or unset MDOCTOR_CLEANUP_WHITELIST_FILE; refusing --force." >&2
+  return 1
+}
+
+# cleanup_whitelist_summary — one "Whitelist file: PATH (N entries)" line
+# for the dry-run header (issue #288); "(not present)" or the verdict
+# reason instead of a count when there is nothing to read. Call bare (not
+# in $(...)) so the loaded whitelist is kept for the run.
+cleanup_whitelist_summary() {
+  local file="${MDOCTOR_CLEANUP_WHITELIST_FILE-}" why="" n=0
+  if ! why="$(cleanup_whitelist_state)"; then
+    echo "Whitelist file: ${file} (${why})"
+    return 0
+  fi
+  if [ ! -f "$file" ]; then
+    echo "Whitelist file: ${file} (not present)"
+    return 0
+  fi
+  load_cleanup_whitelist
+  n="${#_MDOCTOR_WHITELIST[@]}"
+  if [ "$n" -eq 1 ]; then
+    echo "Whitelist file: ${file} (1 entry)"
+  else
+    echo "Whitelist file: ${file} (${n} entries)"
+  fi
+}
+
 ensure_cleanup_whitelist_file() {
   local file="$MDOCTOR_CLEANUP_WHITELIST_FILE"
   local dir
+
+  # Issue #288: a path that exists but is not a readable regular file is
+  # left alone — the create redirect below would fail with a raw bash
+  # error ("Is a directory") before its 2>/dev/null applies. The verdict
+  # is reported once by load_cleanup_whitelist and enforced by
+  # cleanup_whitelist_force_gate.
+  cleanup_whitelist_state >/dev/null || return 0
   dir="$(dirname "$file")"
 
   # Best-effort state (issue #113): an unwritable config dir warns once
@@ -433,16 +524,40 @@ load_cleanup_whitelist() {
 
   ensure_cleanup_whitelist_file
   _MDOCTOR_WHITELIST=()
+  _MDOCTOR_WHITELIST_PROTECT_ALL=false
+
+  # Issue #288: a whitelist that exists but cannot be read is never
+  # silently treated as empty when files can be deleted. A forced run is
+  # refused up front by cleanup_whitelist_force_gate; this lazy path is
+  # the backstop for any caller that skipped the gate: outside dry-run
+  # every path counts as protected (nothing can be deleted against an
+  # unknown whitelist). A dry-run deletes nothing, so its preview runs as
+  # if the whitelist were empty, with one warning saying so. The loaded
+  # flag stays unset here, so the verdict is re-read on every call: a
+  # later DRY_RUN=false in the same process never deletes against the
+  # empty list a preview used. _MDOCTOR_WHITELIST_WARNED keeps each
+  # mode's warning to one line per process.
+  local _wl_why=""
+  if ! _wl_why="$(cleanup_whitelist_state)"; then
+    local _wl_dry=0
+    is_dry_run 2>/dev/null || _wl_dry=$?
+    if [ "$_wl_dry" -eq 1 ]; then
+      _MDOCTOR_WHITELIST_PROTECT_ALL=true
+      if [ "$_MDOCTOR_WHITELIST_WARNED" != "protect" ]; then
+        _MDOCTOR_WHITELIST_WARNED="protect"
+        echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${_wl_why} — treating every path as protected" >&2
+      fi
+    elif [ "$_MDOCTOR_WHITELIST_WARNED" != "preview" ]; then
+      _MDOCTOR_WHITELIST_WARNED="preview"
+      echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' ${_wl_why} — this preview ignores it; --force will refuse to run until it is fixed" >&2
+    fi
+    return 0
+  fi
 
   # Issue #113: a config dir that could not be created leaves no file to
   # read — `done < missing` would error and, under `set -e`, abort the
   # run. An absent whitelist is an empty whitelist.
   if [ ! -f "$MDOCTOR_CLEANUP_WHITELIST_FILE" ]; then
-    _MDOCTOR_WHITELIST_LOADED=true
-    return 0
-  fi
-  if [ ! -r "$MDOCTOR_CLEANUP_WHITELIST_FILE" ]; then
-    echo "warning: cleanup whitelist '${MDOCTOR_CLEANUP_WHITELIST_FILE}' is unreadable — treating it as empty" >&2
     _MDOCTOR_WHITELIST_LOADED=true
     return 0
   fi
@@ -480,6 +595,7 @@ is_whitelisted_cleanup_path() {
   [ -z "${1-}" ] && return 1
 
   load_cleanup_whitelist
+  is_truthy "$_MDOCTOR_WHITELIST_PROTECT_ALL" && return 0
 
   # Empty whitelist (the common case) can never match — skip the
   # normalization and the entry loop entirely (issue #99).
@@ -523,6 +639,7 @@ is_whitelisted_cleanup_path() {
 cleanup_whitelist_has_descendant() {
   [ -z "${1-}" ] && return 1
   load_cleanup_whitelist
+  is_truthy "$_MDOCTOR_WHITELIST_PROTECT_ALL" && return 0
   if [ "${#_MDOCTOR_WHITELIST[@]}" -eq 0 ]; then
     return 1
   fi

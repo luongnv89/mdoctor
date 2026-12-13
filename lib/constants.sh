@@ -187,6 +187,8 @@ export MDOCTOR_DOCKER_DF_TIMEOUT_S="${MDOCTOR_DOCKER_DF_TIMEOUT_S:-20}"
 export MDOCTOR_DNS_TIMEOUT_S="${MDOCTOR_DNS_TIMEOUT_S:-5}"
 export MDOCTOR_NET_TIMEOUT_S="${MDOCTOR_NET_TIMEOUT_S:-15}"
 export MDOCTOR_CMD_TIMEOUT_S="${MDOCTOR_CMD_TIMEOUT_S:-10}"
+# 'apt-get -s autoremove' resolves the whole dependency graph (issue #288).
+export MDOCTOR_APT_SIM_TIMEOUT_S="${MDOCTOR_APT_SIM_TIMEOUT_S:-30}"
 export MDOCTOR_SYSINFO_TIMEOUT_S="${MDOCTOR_SYSINFO_TIMEOUT_S:-45}"
 
 # mdoctor_timeout backend override (issue #101): unset/empty = auto
@@ -226,6 +228,12 @@ export MDOCTOR_SIZE_ERR_FAILED=1
 
 # is_truthy unrecognized-value code (issue #86): warns and fails closed.
 export MDOCTOR_TRUTHY_RC_UNSET=2
+
+# confirm_destructive_execution: the user answered the y/N prompt with
+# anything but yes (issue #288). Distinct from 1 (refused: no answer on a
+# non-tty / EOF) and from the safety error codes (21-26), so callers can
+# report a deliberate cancel as success.
+export MDOCTOR_RC_CANCELLED=10
 
 ########################################
 # DIAGNOSE THRESHOLDS (env-overridable)

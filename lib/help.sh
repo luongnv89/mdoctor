@@ -114,8 +114,8 @@ usage_clean() {
   echo
   echo "Options:"
   echo "  -n, --dry-run         Preview only (the default; nothing is deleted)"
-  echo "  -f, --force           Actually delete files (no dry-run)"
-  echo "  -m, --module <name>   Run only a specific cleanup module"
+  echo "  -f, --force           Actually delete files (cannot be combined with -n)"
+  echo "  -m, --module <name>   Run only one cleanup module (give -m once; use -i for several)"
   echo "  -i, --interactive     Interactively choose cleanup modules"
   echo "  -y, --yes             Skip the --force confirmation (needed on a non-tty)"
   echo "  --verbose             Terminal view: full timestamped log lines (not condensed)"

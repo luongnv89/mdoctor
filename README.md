@@ -179,8 +179,12 @@ Force mode (actually deletes):
 mdoctor clean --force
 ```
 
+`--dry-run` and `--force` cannot be combined (either order exits 1), and
+`-m` takes one module per run; use `-i` to pick several.
+
 Force mode prints a pre-flight summary of touched targets, then asks
-`Proceed with deletion? [y/N]` — only an explicit `y` proceeds. For
+`Proceed with deletion? [y/N]` — only an explicit `y` proceeds; `n` or
+Enter cancels ("Cancelled: nothing was deleted.", exit 0). For
 non-interactive runs, `mdoctor clean --force --yes` (or `-y`, or the
 equivalent `MDOCTOR_ASSUME_YES=true`) skips the prompt; with it there is
 no confirmation and `--force` deletes immediately after the summary.
@@ -492,7 +496,7 @@ mdoctor/
 │   ├── dev_caches.sh    # Developer dependency & package caches
 │   ├── worktrees.sh     # Git worktrees safe to delete (opt-in via -m)
 │   ├── reclaim.sh       # Worktrees + stopped containers + unused images (opt-in via -m)
-│   ├── apt.sh           # APT package cache cleanup (Debian Linux)
+│   ├── apt.sh           # APT package cache cleanup + autoremove (Debian Linux)
 │   └── pacman.sh        # pacman package cache cleanup (Arch Linux)
 ├── fixes/               # Fix modules (11 files)
 │   ├── homebrew.sh      # Homebrew update & repair (macOS)

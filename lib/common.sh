@@ -831,13 +831,17 @@ mdoctor_mktemp_dir() {
 ########################################
 
 # confirm_destructive_execution [context]
-# Returns 0 when deletion may proceed, 1 otherwise. Behavior:
+# Returns 0 when deletion may proceed. Behavior:
 # - MDOCTOR_ASSUME_YES=true  -> proceed with no prompt (automation/CI).
 # - otherwise a y/N prompt is read from stdin; only an explicit
-#   y/Y/yes proceeds. Anything else (n, empty, EOF) aborts.
-# - on a non-tty stdin without an affirmative answer the refusal names
-#   MDOCTOR_ASSUME_YES, so `--force < /dev/null` fails with a pointer
-#   instead of hanging or deleting.
+#   y/Y/yes proceeds.
+# - an answer that is not yes ("n", or an empty Enter) is a deliberate
+#   cancel (issue #288): "Cancelled: nothing was deleted." and
+#   MDOCTOR_RC_CANCELLED, which callers report as success.
+# - EOF (no answer at all) returns 1. On a non-tty stdin the refusal
+#   names MDOCTOR_ASSUME_YES, so `--force < /dev/null` fails with a
+#   pointer instead of hanging or deleting. The split is on whether read
+#   got a line, not on [ -t 0 ], so both paths are testable.
 confirm_destructive_execution() {
   local context="${1:-cleanup}"
 
@@ -845,9 +849,12 @@ confirm_destructive_execution() {
     return 0
   fi
 
-  local answer=""
+  local answer="" got_line=true
   printf 'Proceed with deletion (%s)? [y/N] ' "$context" >&2
-  IFS= read -r answer || answer=""
+  if ! IFS= read -r answer; then
+    # A final line without a newline still counts as an answer.
+    [ -n "$answer" ] || got_line=false
+  fi
 
   case "$answer" in
     [yY]|[yY][eE][sS])
@@ -855,10 +862,18 @@ confirm_destructive_execution() {
       ;;
   esac
 
+  if is_truthy "$got_line"; then
+    echo "Cancelled: nothing was deleted." >&2
+    return "${MDOCTOR_RC_CANCELLED:-10}"
+  fi
+
+  # EOF: the prompt has no newline after it, so start the refusal on its
+  # own line.
+  echo >&2
   if [ ! -t 0 ]; then
     echo "Refusing --force on a non-tty without --yes or MDOCTOR_ASSUME_YES=true: no confirmation received, nothing was deleted." >&2
   else
-    echo "Aborted: nothing was deleted." >&2
+    echo "Aborted: no answer received, nothing was deleted." >&2
   fi
   return 1
 }

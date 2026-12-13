@@ -208,6 +208,7 @@ cmd_clean_preflight_summary_module() {
   echo "Module: ${module}"
   echo "This run will perform destructive cleanup operations."
   echo "Touched targets:"
+  preflight_absent_reset
 
   add_path() {
     local label="$1"
@@ -217,13 +218,9 @@ cmd_clean_preflight_summary_module() {
     # excluded from the estimate (its bytes are in the parent's total).
     preflight_size_path "$path"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-30s %s (included in %s)\n" "$label" "$path" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-30s %s (~%s)\n" "$label" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-30s %s (could not determine)\n" "$label" "$path"
-    fi
+    # Issue #288: an absent path is counted, not listed.
+    preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" \
+      "  - %-30s %s" "$label" "$path"
   }
 
   case "$module" in
@@ -239,11 +236,7 @@ cmd_clean_preflight_summary_module() {
       local logs_kb=0
       logs_kb=$(preflight_find_kb "$log_dir" -type f -mtime "+${days}") || logs_kb=""
       total_kb=$((total_kb + ${logs_kb:-0}))
-      if [ -n "$logs_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "Old logs (>${days}d)" "$log_dir" "$(human_readable_kb "$logs_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "Old logs (>${days}d)" "$log_dir"
-      fi
+      preflight_target_line "$log_dir" "$logs_kb" "" "  - %-30s %s" "Old logs (>${days}d)" "$log_dir"
       ;;
     # downloads is report-only (issue #112): run_single_cleanup_module
     # skips this summary entirely for SAFE modules — a report-only module
@@ -264,33 +257,23 @@ cmd_clean_preflight_summary_module() {
       while IFS= read -r crash_dir; do
         crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
         total_kb=$((total_kb + ${crash_kb:-0}))
-        if [ -n "$crash_kb" ]; then
-          printf "  - %-30s %s (~%s)\n" "Crash reports" "$crash_dir" "$(human_readable_kb "$crash_kb")"
-        else
-          printf "  - %-30s %s (could not determine)\n" "Crash reports" "$crash_dir"
-        fi
+        preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-30s %s" "Crash reports" "$crash_dir"
       done < <(platform_crash_dirs)
       ;;
     ios_backups)
       local ios_kb=0
       ios_kb=$(preflight_find_kb "${HOME}/Library/Application Support/MobileSync/Backup" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || ios_kb=""
       total_kb=$((total_kb + ${ios_kb:-0}))
-      if [ -n "$ios_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup" "$(human_readable_kb "$ios_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup"
-      fi
+      preflight_target_line "${HOME}/Library/Application Support/MobileSync/Backup" "$ios_kb" "" \
+        "  - %-30s %s" "iOS backups (>${days}d)" "${HOME}/Library/Application Support/MobileSync/Backup"
       ;;
     xcode)
       add_path "Xcode DerivedData" "${HOME}/Library/Developer/Xcode/DerivedData"
       local arc_kb=0
       arc_kb=$(preflight_find_kb "${HOME}/Library/Developer/Xcode/Archives" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || arc_kb=""
       total_kb=$((total_kb + ${arc_kb:-0}))
-      if [ -n "$arc_kb" ]; then
-        printf "  - %-30s %s (~%s)\n" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives" "$(human_readable_kb "$arc_kb")"
-      else
-        printf "  - %-30s %s (could not determine)\n" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives"
-      fi
+      preflight_target_line "${HOME}/Library/Developer/Xcode/Archives" "$arc_kb" "" \
+        "  - %-30s %s" "Xcode Archives (>${days}d)" "${HOME}/Library/Developer/Xcode/Archives"
       add_path "CoreSimulator caches" "${HOME}/Library/Developer/CoreSimulator/Caches"
       echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
       if ! declare -f xcode_preview_old_simulators >/dev/null 2>&1; then
@@ -301,8 +284,18 @@ cmd_clean_preflight_summary_module() {
       total_kb=$((total_kb + XCODE_PREVIEW_KB))
       ;;
     apt)
-      add_path "APT cache" "/var/cache/apt/archives"
-      echo "  - apt autoremove (size estimate: n/a)"
+      if ! declare -f apt_autoremove_candidates >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/apt.sh"
+      fi
+      # Issue #288: only the .deb archives are sized (not the lock file or
+      # the root-only partial/), and the packages autoremove would
+      # uninstall are named.
+      local apt_kb=""
+      apt_kb=$(preflight_find_kb "$APT_ARCHIVES_DIR" -maxdepth 1 -type f -name '*.deb') || apt_kb=""
+      total_kb=$((total_kb + ${apt_kb:-0}))
+      preflight_target_line "$APT_ARCHIVES_DIR" "$apt_kb" "" "  - %-30s %s" "APT cache (*.deb)" "$APT_ARCHIVES_DIR"
+      apt_preflight_autoremove_line "  - %s"
       ;;
     pacman)
       add_path "Pacman cache" "/var/cache/pacman/pkg"
@@ -373,6 +366,7 @@ cmd_clean_preflight_summary_module() {
       _has_estimate=false
       ;;
   esac
+  preflight_absent_note
   if is_truthy "$_has_estimate"; then
     MDOCTOR_MODULE_ESTIMATE_KB="$total_kb"
   fi
@@ -621,8 +615,24 @@ cmd_clean_check_module() {
   return 1
 }
 
+# cmd_clean_check_flags FORCE DRY_RUN_SEEN INTERACTIVE MODULE — reject
+# contradictory flags before anything runs: --dry-run with --force in
+# either order (issue #288; it used to resolve last-wins) and --module
+# with --interactive.
+cmd_clean_check_flags() {
+  if is_truthy "$1" && is_truthy "$2"; then
+    error "Use either --dry-run or --force, not both."
+    return 1
+  fi
+  if is_truthy "$3" && [ -n "$4" ]; then
+    error "Use either --module or --interactive, not both."
+    return 1
+  fi
+  return 0
+}
+
 cmd_clean() {
-  local force=false module="" interactive=false
+  local force=false module="" interactive=false saw_dry_run=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_clean "$@" || return 0
@@ -631,8 +641,9 @@ cmd_clean() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --force|-f) force=true; shift ;;
-      # Issue #106: --dry-run/-n explicitly affirms the default; last flag wins.
-      --dry-run|-n) force=false; shift ;;
+      # Issue #106: --dry-run/-n explicitly affirms the default. Issue #288:
+      # combined with --force (either order) it is an error, never last-wins.
+      --dry-run|-n) saw_dry_run=true; shift ;;
       --module|-m)
         # Issue #105: same arity guard as cmd_check — name the flag and
         # reuse the unknown-module error's registry-derived list.
@@ -642,6 +653,8 @@ cmd_clean() {
           registry_available_text cleanup "Available modules" >&2
           return 1
         fi
+        # Issue #288: a second -m used to silently replace the first.
+        [ -z "$module" ] || { error "-m/--module given more than once; run one module per command or use -i."; return 1; }
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
@@ -651,6 +664,7 @@ cmd_clean() {
     esac
   done
 
+  cmd_clean_check_flags "$force" "$saw_dry_run" "$interactive" "$module" || return 1
   mdoctor_validate_days_env || return 2
 
   version_line
@@ -658,14 +672,12 @@ cmd_clean() {
   local cleanup_list
   cleanup_list="$(registry_names cleanup)"
 
-  if is_truthy "$interactive" && [ -n "$module" ]; then
-    error "Use either --module or --interactive, not both."
-    return 1
-  fi
   if [ -n "$module" ]; then
     cmd_clean_check_module "$cleanup_list" "$module" || return 1
-    run_single_cleanup_module "$cleanup_list" "$module" "$force"
-    return $?
+    # Issue #288: a declined confirmation (MDOCTOR_RC_CANCELLED) exits 0.
+    run_single_cleanup_module "$cleanup_list" "$module" "$force" ||
+      { local _rc=$?; is_truthy "${MDOCTOR_CLEAN_CANCELLED:-false}" || return "$_rc"; }
+    return 0
   fi
   if is_truthy "$interactive"; then
     run_interactive_cleanup "$cleanup_list" "$force"

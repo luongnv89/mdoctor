@@ -73,17 +73,20 @@ fi
 
 LOGFILE="$(platform_log_dir)/mdoctor_cleanup.log"
 
+_cleanup_saw_force=false
+_cleanup_saw_dry_run=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force|-f)
       DRY_RUN=false
+      _cleanup_saw_force=true
       shift
       ;;
     --dry-run|-n)
       # Explicit form of the default (issue #106): accepted so the
-      # safe mode can be declared by name. Last flag wins — it
-      # cancels an earlier --force; a later --force overrides it.
-      DRY_RUN=true
+      # safe mode can be declared by name. Issue #288: combined with
+      # --force (either order) it is an error, checked after the loop.
+      _cleanup_saw_dry_run=true
       shift
       ;;
     --debug)
@@ -112,6 +115,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+if is_truthy "$_cleanup_saw_force" && is_truthy "$_cleanup_saw_dry_run"; then
+  echo "Use either --dry-run or --force, not both." >&2
+  exit 1
+fi
+unset _cleanup_saw_force _cleanup_saw_dry_run
 
 ########################################
 # PROGRESS HANDLING
@@ -183,6 +191,7 @@ cleanup_force_preflight_summary() {
     echo "Modules touched: trash, caches, logs, crash_reports, dev_caches"
   fi
   echo "Touched targets:"
+  preflight_absent_reset
 
   local path
 
@@ -204,13 +213,8 @@ cleanup_force_preflight_summary() {
     "${HOME}/.cache/puppeteer"; do
     preflight_size_path "$path"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "$path" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "$path"
-    fi
+    # Issue #288: an absent path is counted, not listed.
+    preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "$path"
   done
 
   # macOS-only paths
@@ -220,13 +224,7 @@ cleanup_force_preflight_summary() {
       "${HOME}/Library/Developer/CoreSimulator/Caches"; do
       preflight_size_path "$path"
       total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-      if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-        printf "  - %-45s (included in %s)\n" "$path" "$MDOCTOR_SIZE_COVER"
-      elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-        printf "  - %-45s (~%s)\n" "$path" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-      else
-        printf "  - %-45s (could not determine)\n" "$path"
-      fi
+      preflight_target_line "$path" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "$path"
     done
   fi
 
@@ -238,22 +236,14 @@ cleanup_force_preflight_summary() {
   logs_kb=$(preflight_find_kb "$log_dir" -type f -mtime "+${days}") || logs_kb=""
   total_kb=$((total_kb + ${logs_kb:-0}))
 
-  if [ -n "$logs_kb" ]; then
-    printf "  - %-45s (~%s)\n" "${log_dir} (files older than ${days}d)" "$(human_readable_kb "$logs_kb")"
-  else
-    printf "  - %-45s (could not determine)\n" "${log_dir} (files older than ${days}d)"
-  fi
+  preflight_target_line "$log_dir" "$logs_kb" "" "  - %-45s" "${log_dir} (files older than ${days}d)"
 
   # Platform-specific crash dirs
   local crash_dir crash_kb
   while IFS= read -r crash_dir; do
     crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
     total_kb=$((total_kb + ${crash_kb:-0}))
-    if [ -n "$crash_kb" ]; then
-      printf "  - %-45s (~%s)\n" "$crash_dir" "$(human_readable_kb "$crash_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "$crash_dir"
-    fi
+    preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-45s" "$crash_dir"
   done < <(platform_crash_dirs)
 
   if is_macos; then
@@ -261,49 +251,36 @@ cleanup_force_preflight_summary() {
     ios_kb=$(preflight_find_kb "${HOME}/Library/Application Support/MobileSync/Backup" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || ios_kb=""
     archives_kb=$(preflight_find_kb "${HOME}/Library/Developer/Xcode/Archives" -mindepth 1 -maxdepth 1 -type d -mtime "+${days}") || archives_kb=""
     total_kb=$((total_kb + ${ios_kb:-0} + ${archives_kb:-0}))
-    if [ -n "$ios_kb" ]; then
-      printf "  - %-45s (~%s)\n" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)" "$(human_readable_kb "$ios_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)"
-    fi
-    if [ -n "$archives_kb" ]; then
-      printf "  - %-45s (~%s)\n" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)" "$(human_readable_kb "$archives_kb")"
-    else
-      printf "  - %-45s (could not determine)\n" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)"
-    fi
+    preflight_target_line "${HOME}/Library/Application Support/MobileSync/Backup" "$ios_kb" "" \
+      "  - %-45s" "${HOME}/Library/Application Support/MobileSync/Backup (> ${days}d)"
+    preflight_target_line "${HOME}/Library/Developer/Xcode/Archives" "$archives_kb" "" \
+      "  - %-45s" "${HOME}/Library/Developer/Xcode/Archives (> ${days}d)"
     echo "  - xcrun simctl delete unavailable (size estimate: n/a)"
     xcode_preview_old_simulators
     total_kb=$((total_kb + XCODE_PREVIEW_KB))
   fi
 
   if is_debian; then
-    preflight_size_path "/var/cache/apt/archives"
-    total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "/var/cache/apt/archives" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "/var/cache/apt/archives" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "/var/cache/apt/archives"
-    fi
+    # Issue #288: only the .deb archives are sized, and the packages
+    # autoremove would uninstall are named (shared with mdoctor's arm).
+    local apt_kb=""
+    apt_kb=$(preflight_find_kb "$APT_ARCHIVES_DIR" -maxdepth 1 -type f -name '*.deb') || apt_kb=""
+    total_kb=$((total_kb + ${apt_kb:-0}))
+    preflight_target_line "$APT_ARCHIVES_DIR" "$apt_kb" "" "  - %-45s" "${APT_ARCHIVES_DIR} (*.deb)"
+    apt_preflight_autoremove_line "  - %s"
   fi
 
   if is_arch; then
     preflight_size_path "/var/cache/pacman/pkg"
     total_kb=$((total_kb + MDOCTOR_SIZE_ADD))
-    if [ -n "$MDOCTOR_SIZE_COVER" ]; then
-      printf "  - %-45s (included in %s)\n" "/var/cache/pacman/pkg" "$MDOCTOR_SIZE_COVER"
-    elif [ -n "$MDOCTOR_SIZE_KB" ]; then
-      printf "  - %-45s (~%s)\n" "/var/cache/pacman/pkg" "$(human_readable_kb "$MDOCTOR_SIZE_KB")"
-    else
-      printf "  - %-45s (could not determine)\n" "/var/cache/pacman/pkg"
-    fi
+    preflight_target_line "/var/cache/pacman/pkg" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "/var/cache/pacman/pkg"
   fi
 
   # Docker tiers (issue #260): the safe tier with its reclaim estimate,
   # then the opt-in volume tier — shared with the dev_caches pre-flight.
   dev_caches_preview_docker
   total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
+  preflight_absent_note
 
   # Whitelist visibility (issue #106): the screen that enumerates paths
   # about to be deleted names the one mechanism that protects a path.
@@ -392,6 +369,10 @@ main() {
   local _run_mode="dry-run"
   if [ "$_dry_rc" -eq 1 ]; then
     _run_mode="force"
+    # Issue #288: an unusable whitelist refuses the forced run before the
+    # pre-flight, MDOCTOR_PREFLIGHT_ONLY and the confirmation prompt
+    # (--yes cannot bypass it).
+    cleanup_whitelist_force_gate || exit 1
     cleanup_force_preflight_summary
     # Pre-flight-only early exit (Task 0.1): lets the force test assert
     # on the pre-flight summary without executing any destructive step.
@@ -402,7 +383,14 @@ main() {
     fi
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
-    confirm_destructive_execution "full cleanup" || exit 1
+    # Issue #288: a declined prompt is a cancel (exit 0); EOF refuses.
+    local _confirm_rc=0
+    confirm_destructive_execution "full cleanup" || _confirm_rc=$?
+    if [ "$_confirm_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ]; then
+      exit 0
+    elif [ "$_confirm_rc" -ne 0 ]; then
+      exit 1
+    fi
   else
     # Issue #263: a dry-run deletes nothing, so a df delta is always 0.
     # Size the same targets the force pre-flight sizes and keep only the
@@ -416,6 +404,11 @@ main() {
     log_to_file "========== Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name)) =========="
   else
     header "Starting cleanup (${_run_mode} mode, DRY_RUN=${DRY_RUN}, platform=$(platform_name))"
+    # Issue #288 (clean-safety-7): the dry-run start names the whitelist
+    # in effect (the force pre-flight already does).
+    if [ "$_dry_rc" -ne 1 ]; then
+      cleanup_whitelist_summary
+    fi
   fi
 
   # Per-module accumulator (Task 9.3): a failing module must not abort its

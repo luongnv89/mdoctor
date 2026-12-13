@@ -93,6 +93,8 @@ run_single_cleanup_module() {
   local module_list="$1"
   local selected_module="$2"
   local selected_force="$3"
+  # Issue #288: set true only when the user declines the --force prompt.
+  MDOCTOR_CLEAN_CANCELLED=false
 
   if ! is_valid_cleanup_module "$module_list" "$selected_module"; then
     error "Unknown cleanup module: ${selected_module}"
@@ -159,6 +161,10 @@ run_single_cleanup_module() {
     echo "${BOLD}== Cleanup module: ${selected_module} — dry-run mode ==${RESET}"
     echo "Preview only: nothing will be deleted (re-run with --force to apply)."
   fi
+  # Issue #288 (clean-safety-8): say so when --force is ignored.
+  if is_truthy "$_report_only" && is_truthy "$selected_force"; then
+    echo "Note: --force has no effect: ${selected_module} is report-only."
+  fi
 
   # Set globals (used by sourced cleanup modules via run_cmd_args)
   export DRY_RUN=true
@@ -175,11 +181,24 @@ run_single_cleanup_module() {
   fi
 
   if is_truthy "$selected_force" && ! is_truthy "$_report_only"; then
+    # Issue #288: an unusable whitelist refuses the forced run before the
+    # pre-flight and the confirmation prompt (--yes cannot bypass it).
+    cleanup_whitelist_force_gate || return 1
     export DRY_RUN=false
     cmd_clean_preflight_summary_module "$selected_module" "$summary_days"
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
-    confirm_destructive_execution "cleanup module ${selected_module}" || return 1
+    # Issue #288: the gate's code is returned as is — MDOCTOR_RC_CANCELLED
+    # for a deliberate "n", which cmd_clean and the interactive driver
+    # report as a cancel, never as an error.
+    # The flag, not the code alone, marks the cancel: a module command may
+    # itself exit with the same number.
+    local _confirm_rc=0
+    confirm_destructive_execution "cleanup module ${selected_module}" || _confirm_rc=$?
+    if [ "$_confirm_rc" -ne 0 ]; then
+      [ "$_confirm_rc" -eq "${MDOCTOR_RC_CANCELLED:-10}" ] && MDOCTOR_CLEAN_CANCELLED=true
+      return "$_confirm_rc"
+    fi
   elif ! is_truthy "$_report_only"; then
     # Issue #263: a dry-run sizes the same targets as the force pre-flight
     # (stdout discarded) so its closing summary quotes the same estimate.
@@ -199,6 +218,13 @@ run_single_cleanup_module() {
   fi
   if declare -f ensure_cleanup_scope_file >/dev/null 2>&1; then
     ensure_cleanup_scope_file
+  fi
+  # Issue #288 (clean-safety-7): the plain dry-run header names the
+  # whitelist in effect — printed after ensure_cleanup_whitelist_file so a
+  # freshly created file is not reported "not present".
+  if ! is_truthy "$_styled" && ! is_truthy "$selected_force" &&
+     ! is_truthy "$_report_only" && declare -f cleanup_whitelist_summary >/dev/null 2>&1; then
+    cleanup_whitelist_summary
   fi
 
   # Disk-delta baseline for the force-mode closing summary (issue #106):
@@ -424,7 +450,8 @@ run_interactive_cleanup() {
   selected_line="$(select_interactive_modules "$module_list" "$force")" || selection_rc=$?
 
   if [ "$selection_rc" -eq 1 ]; then
-    echo "No modules selected. Cancelled."
+    # Issue #288: stderr, with the menu it answers.
+    echo "No modules selected. Cancelled." >&2
     return 0
   fi
   if [ "$selection_rc" -ne 0 ]; then
@@ -446,17 +473,28 @@ run_interactive_cleanup() {
   source "${MDOCTOR_DIR}/lib/safety.sh"
   safety_ledger_reset
   _MDOCTOR_CLEAN_LEDGER_HELD=true
-  local module_rc
+  local module_rc picked=0 cancelled=0
   for selected_module in $selected_line; do
     echo
     echo "${BOLD}== Running cleanup module: ${selected_module} ==${RESET}"
     module_rc=0
+    picked=$((picked + 1))
     run_single_cleanup_module "$module_list" "$selected_module" "$force" || module_rc=$?
+    # Issue #288: a declined confirmation is a cancel, not an error.
+    if is_truthy "$MDOCTOR_CLEAN_CANCELLED"; then
+      cancelled=$((cancelled + 1))
+      continue
+    fi
     if [ "$module_rc" -ne 0 ] && [ "$all_rc" -eq 0 ]; then
       all_rc="$module_rc"
     fi
   done
   _MDOCTOR_CLEAN_LEDGER_HELD=""
+  if [ "$cancelled" -gt 0 ] && [ "$cancelled" -eq "$picked" ]; then
+    echo
+    echo "Interactive cleanup cancelled: nothing was deleted."
+    return 0
+  fi
   echo
   safety_print_run_summary
 

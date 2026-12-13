@@ -185,6 +185,11 @@ _load_xcode_module() {
 @test "#260 AC5: the full clean --force pre-flight lists the new targets" {
   _docker_stub 0
   _xcrun_stub
+  # Issue #288: absent targets are counted, not listed — create them.
+  local d
+  for d in uv pre-commit puppeteer; do
+    mkdir -p "$TMPHOME/.cache/$d" && echo x >"$TMPHOME/.cache/$d/f"
+  done
   MDOCTOR_PREFLIGHT_ONLY=true MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" ./cleanup.sh --force > "$TMPHOME/full.out" 2>&1 || true
   assert_contains "$TMPHOME/full.out" "/.cache/uv"
   assert_contains "$TMPHOME/full.out" "/.cache/pre-commit"

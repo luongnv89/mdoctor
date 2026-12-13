@@ -110,7 +110,7 @@ register_all_modules() {
   # listed items. Never in CLEANUP_STEPS.
   register_module cleanup reclaim       Software MED clean_reclaim            "Reclaim space: safe worktrees, stopped Docker containers, unused images"
   if is_debian; then
-    register_module cleanup apt          System   MED clean_apt_cache          "APT package cache cleanup"
+    register_module cleanup apt          System   MED clean_apt_cache          "APT package cache cleanup + autoremove of unused packages"
   fi
   if is_arch; then
     register_module cleanup pacman       System   MED clean_pacman_cache       "Pacman package cache cleanup"
