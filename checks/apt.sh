@@ -44,6 +44,7 @@ check_apt() {
   # Held-back packages (all dpkg/apt queries below are timeout-capped with
   # a distinct "timed out" report, #101)
   local held_count _held_rc=0
+  progress_note "listing held packages (apt-mark showhold)"
   tcap "$MDOCTOR_UPDATE_TIMEOUT_S" "apt-mark showhold probe" apt-mark showhold || _held_rc=$?
   if [ "$_held_rc" -ne 124 ]; then
     # In-shell line count (issue #98 convention): a printf|wc pipe would
@@ -60,6 +61,7 @@ check_apt() {
 
   # Broken packages
   local broken_output _br_rc=0
+  progress_note "auditing installed packages (dpkg --audit)"
   tcap "$MDOCTOR_UPDATE_TIMEOUT_S" "dpkg audit probe" dpkg --audit || _br_rc=$?
   broken_output="$_TCAP_OUT"
   if [ "$_br_rc" -eq 124 ]; then
@@ -80,6 +82,7 @@ check_apt() {
 
   # APT cache size
   local cache_size cache_size_raw cache_size_rc=0
+  progress_note "measuring the APT cache (/var/cache/apt/archives)"
   cache_size_raw=$(du_size_kb /var/cache/apt/archives) || cache_size_rc=$?
   if [ "$cache_size_rc" -ne 0 ]; then
     status_info "APT cache size: could not determine"
@@ -95,6 +98,7 @@ check_apt() {
 
   # Auto-removable packages
   local autoremove_output autoremove_output_raw _ar_rc=0
+  progress_note "simulating autoremove (apt-get -s autoremove)"
   tcap "$MDOCTOR_UPDATE_TIMEOUT_S" "apt-get autoremove simulation" apt-get -s autoremove || _ar_rc=$?
   if [ "$_ar_rc" -ne 124 ]; then
     autoremove_output_raw=$(printf '%s\n' "$_TCAP_OUT" | grep -c '^Remv' || true)
