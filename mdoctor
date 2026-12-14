@@ -956,7 +956,8 @@ cmd_info() {
   else
     cpu_brand="Unknown"
   fi
-  _INFO_K+=("CPU:"); _INFO_V+=("${cpu_brand}")
+  # Brand plus the logical core count (issue #295): "Apple M2, 10 cores".
+  _INFO_K+=("CPU:"); _INFO_V+=("$(platform_cpu_label "$cpu_brand" "$(platform_cpu_cores)")")
 
   # Load
   local load

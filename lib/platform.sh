@@ -254,6 +254,52 @@ platform_cpu_name() {
   printf '%s (%s)\n' "${name:-Unknown}" "$(uname -m 2>/dev/null || echo unknown)"
 }
 
+# platform_cpu_cores [CPUINFO] — the logical CPU count, or nothing when no
+# source answers. macOS: sysctl hw.logicalcpu (then hw.ncpu). Linux: nproc,
+# then getconf _NPROCESSORS_ONLN, then the "processor" lines of CPUINFO
+# (default /proc/cpuinfo).
+platform_cpu_cores() {
+  local cpuinfo="${1:-/proc/cpuinfo}" n=""
+  if is_macos; then
+    n=$(sysctl -n hw.logicalcpu 2>/dev/null) || n=""
+    case "$n" in ""|*[!0-9]*|0) n=$(sysctl -n hw.ncpu 2>/dev/null) || n="" ;; esac
+  else
+    if command -v nproc >/dev/null 2>&1; then
+      n=$(nproc 2>/dev/null) || n=""
+    fi
+    case "$n" in
+      ""|*[!0-9]*|0)
+        n=""
+        if command -v getconf >/dev/null 2>&1; then
+          n=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || n=""
+        fi
+        ;;
+    esac
+    case "$n" in
+      ""|*[!0-9]*|0)
+        n=""
+        if [ -r "$cpuinfo" ]; then
+          n=$(grep -c '^processor[[:space:]]*:' "$cpuinfo" 2>/dev/null) || n=""
+        fi
+        ;;
+    esac
+  fi
+  case "$n" in ""|*[!0-9]*|0) return 0 ;; esac
+  printf '%s\n' "$n"
+}
+
+# platform_cpu_label BRAND [CORES] — the info CPU row: "BRAND, N cores"
+# ("1 core" singular; an empty BRAND reads "Unknown"), or BRAND alone
+# when CORES is empty or not a positive count.
+platform_cpu_label() {
+  local brand="${1:-Unknown}" n="${2:-}"
+  case "$n" in
+    ""|*[!0-9]*|0) printf '%s\n' "$brand" ;;
+    1) printf '%s, 1 core\n' "$brand" ;;
+    *) printf '%s, %s cores\n' "$brand" "$n" ;;
+  esac
+}
+
 # format_uptime_secs SECONDS — "2 days, 18 hours, 7 minutes". uptime(1)
 # prints "up 18:07", which reads as a clock time.
 format_uptime_secs() {
