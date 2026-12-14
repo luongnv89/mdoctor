@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `clean -m dev_caches` names a configured `INCLUDE_PATH` that does not exist, and its node_modules summary says "would be removed" in dry-run with a correct singular/plural (#288)
 - `clean -m downloads` lists each large file with its size, a total and an empty-state line, and says `--force` has no effect on this report-only module (#288)
 - "No modules selected. Cancelled." from `clean -i` goes to stderr with the menu (#288)
+- `mdoctor history` reads each entry with the `read` builtin instead of forking `cat` per entry: listing 104 entries takes ~0.1 s instead of ~0.7 s, and 1004 entries ~0.35 s instead of ~5 s; the output is unchanged (#293)
+- `check -m updates` and `check -m apt` (and the full `check`) print a `... <what>` progress note on stderr before each slow probe (`softwareupdate -l`, `apt list --upgradable`, `apt-get -s upgrade`, `apt-mark showhold`, `dpkg --audit`, the APT cache size, `apt-get -s autoremove`) when no spinner runs, so piped or redirected output no longer goes silent for seconds. Never on stdout, and never under `--json` (#293)
 
 ## [4.0.0] - 2026-12-12
 
