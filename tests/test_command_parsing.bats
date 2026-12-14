@@ -236,7 +236,8 @@ _assert_name_error() {
   # Issue #233: a raw flag reached history_show as COUNT and
   # `(( total > count ))` evaluated it as a variable under set -u —
   # `mdoctor history --debug` died with "debug: unbound variable".
-  for flag in --debug -h --help --not-a-real-option; do
+  # -h/--help print the usage page since issue #295.
+  for flag in --debug --not-a-real-option; do
     local rc=0
     ./mdoctor history "$flag" >"$TEST_TMP/history_flag.txt" 2>&1 || rc=$?
     [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'history $flag'"
@@ -331,15 +332,41 @@ _assert_name_error() {
     assert_not_contains "$TEST_TMP/${cmd}_debug.txt" "unbound variable"
 
     rc=0
-    ./mdoctor "$cmd" -h >"$TEST_TMP/${cmd}_h.txt" 2>&1 || rc=$?
-    [ "$rc" -ne 0 ] || fail "Expected non-zero exit for '$cmd -h'"
-    assert_contains "$TEST_TMP/${cmd}_h.txt" "Unknown option"
-    assert_not_contains "$TEST_TMP/${cmd}_h.txt" "unbound variable"
+    ./mdoctor "$cmd" bogus_positional >"$TEST_TMP/${cmd}_pos.txt" 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || fail "Expected non-zero exit for '$cmd bogus_positional'"
+    assert_contains "$TEST_TMP/${cmd}_pos.txt" "Unknown option"
+    assert_not_contains "$TEST_TMP/${cmd}_pos.txt" "unbound variable"
+  done
+}
+
+@test "info, list, history, benchmark, version and help accept -h/--help (issue #295)" {
+  local cmd flag rc
+  for cmd in info list history benchmark version; do
+    for flag in -h --help; do
+      rc=0
+      ./mdoctor "$cmd" "$flag" >"$TEST_TMP/${cmd}_help.out" 2>"$TEST_TMP/${cmd}_help.err" || rc=$?
+      [ "$rc" -eq 0 ] || fail "'$cmd $flag' exited $rc, want 0"
+      grep -q "^Usage: mdoctor $cmd" "$TEST_TMP/${cmd}_help.out" || fail "'$cmd $flag' printed no usage line: $(cat "$TEST_TMP/${cmd}_help.out")"
+      assert_contains "$TEST_TMP/${cmd}_help.out" "-h, --help"
+      assert_contains "$TEST_TMP/${cmd}_help.out" "Example:"
+      [ ! -s "$TEST_TMP/${cmd}_help.err" ] || fail "'$cmd $flag' wrote to stderr: $(cat "$TEST_TMP/${cmd}_help.err")"
+    done
+  done
+  # benchmark --help must not run a single probe: its page is all it prints.
+  ./mdoctor benchmark --help >"$TEST_TMP/bench_help.out" 2>&1
+  assert_not_contains "$TEST_TMP/bench_help.out" "DNS resolution"
+  # help -h / --help print the full help, like 'help help'.
+  ./mdoctor help help >"$TEST_TMP/help_help_full.txt" 2>&1
+  for flag in -h --help; do
+    rc=0
+    ./mdoctor help "$flag" >"$TEST_TMP/help_flag.txt" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || fail "'help $flag' exited $rc, want 0"
+    cmp -s "$TEST_TMP/help_flag.txt" "$TEST_TMP/help_help_full.txt" || fail "'help $flag' differs from 'help help'"
   done
 }
 
 @test "help <command> shows that command's --help page" {
-  for cmd in check clean fix diagnose update; do
+  for cmd in check clean fix diagnose update info benchmark history list version; do
     ./mdoctor "$cmd" --help >"$TEST_TMP/${cmd}_flag.txt" 2>&1
     ./mdoctor help "$cmd" >"$TEST_TMP/${cmd}_topic.txt" 2>&1 || fail "help $cmd exited non-zero"
     cmp -s "$TEST_TMP/${cmd}_flag.txt" "$TEST_TMP/${cmd}_topic.txt" || fail "help $cmd differs from $cmd --help"

@@ -78,7 +78,7 @@ command's heading and in `mdoctor <command> --help`):
 | Option | Accepted by | Description |
 |--------|-------------|-------------|
 | `--debug` | `check`, `clean`, `fix`, `diagnose`, `update` | Enable structured debug diagnostics — sets `MDOCTOR_DEBUG=true` for the run |
-| `-h`, `--help` | `check`, `clean`, `fix`, `diagnose`, `update` | Print that command's usage |
+| `-h`, `--help` | every command | Print that command's usage (`mdoctor help <command>` prints the same page) |
 | `--no-color` | every command | Disable colored output for this run (same as `NO_COLOR=1`) |
 
 #### Terminal output

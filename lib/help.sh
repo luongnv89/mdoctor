@@ -69,9 +69,9 @@ parse_common_args() {
 
 # reject_extra_args [ARGS...]
 # Shared usage-error gate for the commands that define no options of
-# their own — info, list, benchmark, version, help (issue #233). The
-# Global Options flags (--debug, -h/--help) are accepted only by the
-# commands routed through parse_common_args; everywhere else any
+# their own — info, list, benchmark, version, help (issue #233). --debug
+# is accepted only by the commands routed through parse_common_args;
+# -h/--help is handled first via has_help_flag (issue #295). Any other
 # argument — global flag or stray positional — is a clean 'unknown
 # option' error, never a value passed through to an inner function that
 # would misinterpret it under set -u (a bare '--debug' reached
@@ -84,6 +84,20 @@ reject_extra_args() {
     echo "Error: Unknown option: $1" >&2
   fi
   echo "Run 'mdoctor help' for usage."
+  return 1
+}
+
+# has_help_flag [ARGS...] — true when any argument is -h or --help. The
+# commands with no options of their own (info, list, history, benchmark,
+# version) check it before reject_extra_args, so --help prints their
+# usage page and exits 0 while every other flag stays a usage error.
+has_help_flag() {
+  local _a
+  for _a in "$@"; do
+    case "$_a" in
+      -h|--help) return 0 ;;
+    esac
+  done
   return 1
 }
 
@@ -205,6 +219,83 @@ usage_update() {
   echo "  MDOCTOR_CHANNEL         Same as --channel (default: stable)"
   echo "  MDOCTOR_REQUIRE_TAG_SIGNATURE"
   echo "                          Refuse unsigned release tags (default: false)"
+}
+
+# usage_info — info command help (static copy).
+usage_info() {
+  echo "Usage: mdoctor info"
+  echo
+  echo "Show a read-only system information summary: OS, architecture, host,"
+  echo "uptime, disk, memory, CPU (with core count), load and installed tools."
+  echo
+  echo "Options:"
+  echo "  -h, --help    Show this help"
+  echo
+  echo "Example:"
+  echo "  mdoctor info                     # Quick system overview"
+}
+
+# usage_list — list command help (static copy).
+usage_list() {
+  echo "Usage: mdoctor list"
+  echo
+  echo "List all check, cleanup, diagnose and fix modules with category & risk level."
+  echo "Piped or redirected, each module is one tab-separated record:"
+  echo "type, name, risk, category, description."
+  echo
+  echo "Options:"
+  echo "  -h, --help    Show this help"
+  echo
+  echo "Example:"
+  echo "  mdoctor list | grep '^cleanup'   # Only the cleanup modules"
+}
+
+# usage_history — history command help (static copy).
+usage_history() {
+  echo "Usage: mdoctor history [count]"
+  echo
+  echo "View health score trends over time: the last COUNT check runs (default: 10)."
+  echo "Piped or redirected, each run is one tab-separated record:"
+  echo "timestamp, score, trend, rating, warnings, failures."
+  echo
+  echo "Arguments:"
+  echo "  count         Number of recent runs to show (positive integer, default: 10)"
+  echo
+  echo "Options:"
+  echo "  -h, --help    Show this help"
+  echo
+  echo "Example:"
+  echo "  mdoctor history 5                # The last five runs"
+}
+
+# usage_benchmark — benchmark command help (static copy).
+usage_benchmark() {
+  echo "Usage: mdoctor benchmark"
+  echo
+  echo "Run disk, network and CPU speed tests and print a results table."
+  echo
+  echo "Options:"
+  echo "  -h, --help    Show this help"
+  echo
+  echo "Environment Variables:"
+  echo "  MDOCTOR_BENCH_HOST   Host for the DNS + HTTPS probes (default: example.com)"
+  echo "  MDOCTOR_BENCH_DIR    Disk benchmark scratch dir (default: per-user cache dir)"
+  echo
+  echo "Example:"
+  echo "  mdoctor benchmark                # Run speed tests"
+}
+
+# usage_version — version command help (static copy).
+usage_version() {
+  echo "Usage: mdoctor version"
+  echo
+  echo "Show the mdoctor version (also: mdoctor -v, mdoctor --version)."
+  echo
+  echo "Options:"
+  echo "  -h, --help    Show this help"
+  echo
+  echo "Example:"
+  echo "  mdoctor version                  # Print the installed version"
 }
 
 ########################################

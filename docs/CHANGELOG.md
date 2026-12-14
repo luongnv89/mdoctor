@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `info`, `list`, `history`, `benchmark` and `version` accept `-h`/`--help` (exit 0) and print a usage page, and `mdoctor help <command>` prints the same page for them (`mdoctor help history` used to fail with "Unknown option"). `help -h` and `help --help` print the full help. Every other flag, `--debug` included, is still rejected with "Unknown option" (#295)
+
 ### Changed
 - **Breaking:** `mdoctor clean` and `./cleanup.sh` reject `--dry-run` together with `--force` (either order) with "Use either --dry-run or --force, not both." and exit 1, and `mdoctor clean` rejects a repeated `-m`; both used to resolve last-wins, so `clean -n -f` deleted (#288)
 - Answering `n` (or Enter) at the `--force` confirmation prompt is a cancel: "Cancelled: nothing was deleted." and exit 0. No answer at all (EOF) still refuses with exit 1, now on its own line after the prompt. `clean -i --force` reports an all-declined run as "Interactive cleanup cancelled", never "finished with errors" (#288)

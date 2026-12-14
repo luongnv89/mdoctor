@@ -859,7 +859,9 @@ fix_all_targets() {
 ########################################
 
 cmd_info() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_info; return 0; fi
   reject_extra_args "$@" || return 1
 
   # Facts first, then one renderer: the plain report (pipes, files) or
@@ -1140,7 +1142,9 @@ info_render_styled() {
 
 
 cmd_list() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_list; return 0; fi
   reject_extra_args "$@" || return 1
 
   source "${MDOCTOR_DIR}/lib/metadata.sh"
@@ -1208,14 +1212,15 @@ _list_rows() {
 ########################################
 
 cmd_history() {
-  # history accepts a single optional row COUNT; every flag — including
-  # the documented Global Options, which are scoped to the commands
+  # history accepts a single optional row COUNT and -h/--help; every
+  # other flag — including --debug, which is scoped to the commands
   # routed through parse_common_args — is a usage error here
   # (issue #233). A raw flag passed through to history_show used to be
   # evaluated as arithmetic under set -u ('--debug' crashed on
   # `debug: unbound variable`).
   local count=10
   local arg
+  if has_help_flag "$@"; then help_show usage_history; return 0; fi
   for arg in "$@"; do
     case "$arg" in
       -[0-9]*)
@@ -1258,7 +1263,9 @@ cmd_history() {
 ########################################
 
 cmd_benchmark() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295) before anything runs;
+  # any other arg is a usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_benchmark; return 0; fi
   reject_extra_args "$@" || return 1
 
   source "${MDOCTOR_DIR}/lib/common.sh"
@@ -1313,7 +1320,9 @@ cmd_diagnose() {
 ########################################
 
 cmd_version() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_version; return 0; fi
   reject_extra_args "$@" || return 1
 
   echo "mdoctor $(mdoctor_version_full)"
@@ -1615,11 +1624,13 @@ update_from_branch() {
 ########################################
 
 cmd_help() {
-  # `mdoctor help <command>` shows that command's --help page (git-style).
+  # `mdoctor help <command>` shows that command's --help page (git-style);
+  # `help help`, `help -h` and `help --help` print this full help.
   if [ "$#" -eq 1 ]; then
     case "$1" in
-      check|clean|fix|diagnose|update) "cmd_$1" --help; return ;;
-      help) shift ;;
+      check|clean|fix|diagnose|update|info|list|history|benchmark|version)
+        "cmd_$1" --help; return ;;
+      help|-h|--help) shift ;;
     esac
   fi
   # No options defined — any other arg is a usage error (issue #233).
