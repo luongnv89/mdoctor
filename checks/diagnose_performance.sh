@@ -23,7 +23,9 @@
 #   DIAG_MEM_PRESSURE_LEVEL ...... memory pressure level (macOS sysctl value)
 #   DIAG_DISK_PCT ................ root disk usage percent
 #   DIAG_SWAP_PCT ................ swap usage percent
-#   DIAG_LINUX_IOWAIT_PCT ........ sampled CPU iowait percent (pre-existing)
+#   DIAG_LINUX_IOWAIT_PCT ........ sampled CPU iowait percent (pre-existing;
+#                                  on Linux it also stands in for a missing
+#                                  /proc/stat, so the iowait checks run on any host)
 #   DIAG_CPU_USER_PCT / DIAG_CPU_SYS_PCT .. user/kernel CPU time split
 # (Issue #87: the load, top-CPU and memory-pressure samplers live in
 # lib/perf_probes.sh; their DIAG_* overrides are applied inside the
@@ -409,7 +411,7 @@ check_swap_usage() {
 check_disk_iowait() {
   local iowait_pct
 
-  if is_linux && [ -f /proc/stat ]; then
+  if is_linux && { [ -n "${DIAG_LINUX_IOWAIT_PCT:-}" ] || [ -f /proc/stat ]; }; then
     # Sample /proc/stat over a short interval; cumulative counters since boot
     # can hide current disk I/O spikes on long-running systems.
     iowait_pct=$(get_linux_iowait_pct)
@@ -754,13 +756,13 @@ check_swap_thrashing() {
     fi
   else
     # Get iowait (sampled on Linux to reflect current pressure)
-    if is_linux && [ -f /proc/stat ]; then
+    if is_linux && { [ -n "${DIAG_LINUX_IOWAIT_PCT:-}" ] || [ -f /proc/stat ]; }; then
       iowait_pct=$(get_linux_iowait_pct)
     fi
     detail="swap=${swap_pct}% iowait=${iowait_pct}%"
     if (( swap_pct > MDOCTOR_DIAG_THRASH_SWAP && iowait_pct > MDOCTOR_DIAG_THRASH_IO )); then
       verdict="fail"
-    elif (( swap_pct > MDOCTOR_DIAG_HEAVY_SWAP || iowait_pct > MDOCTOR_DIAG_HEAVY_IO )); then
+    elif (( swap_pct > MDOCTOR_DIAG_HEAVY_SWAP || (swap_pct > MDOCTOR_DIAG_PRESSURE_SWAP && iowait_pct > MDOCTOR_DIAG_HEAVY_IO) )); then
       verdict="warn"
     fi
   fi
@@ -796,7 +798,7 @@ check_cpu_io_contention() {
       return 0
     fi
     read -r load1 cores _ <<< "$probe_load"
-    if [ -f /proc/stat ]; then
+    if [ -n "${DIAG_LINUX_IOWAIT_PCT:-}" ] || [ -f /proc/stat ]; then
       iowait_pct=$(get_linux_iowait_pct)
     fi
   fi
@@ -818,9 +820,6 @@ check_cpu_io_contention() {
   if (( load_int > threshold && iowait_pct > MDOCTOR_DIAG_LOAD_IO )); then
     status_fail "CPU+I/O contention: load=${load1} (${cores} cores), iowait=${iowait_pct}%"
     add_diagnosis_action "critical" "System is CPU-bound AND I/O-bound. The bottleneck is likely disk performance. Consider SSD upgrade or reducing I/O workload."
-  elif (( iowait_pct > MDOCTOR_DIAG_IO_ALONE )); then
-    status_warn "I/O contention detected: iowait=${iowait_pct}%"
-    add_diagnosis_action "warning" "Disk I/O is causing contention. Review disk operations with 'iotop'."
   fi
 }
 
