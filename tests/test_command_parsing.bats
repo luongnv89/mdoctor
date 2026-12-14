@@ -236,6 +236,32 @@ _assert_name_error() {
   _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown option: --nosuchflag" "Run 'mdoctor fix --help' for available targets."
 }
 
+@test "simulated Debian lane rejects pacman as an unknown fix target with empty stdout" {
+  # The target allowlist comes from the platform-filtered registry: pacman
+  # is Arch-family only, so it must never dispatch on Debian (issue #295).
+  # OSTYPE plus the os-release fixture make the Debian lane hermetic.
+  local t="$TEST_TMP/fix-debian-rejects-pacman"
+  mkdir -p "$t/home"
+  printf 'ID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu fixture"\n' >"$t/os-release"
+  local rc=0
+  OSTYPE=linux-gnu HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    bash "$ROOT_DIR/mdoctor" fix pacman >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "Debian fix pacman exited $rc, want 1"
+  _assert_name_error "$t/out" "$t/err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+}
+
+@test "simulated Arch lane rejects apt as an unknown fix target with empty stdout" {
+  # apt is Debian-family only; the same registry gate rejects it on Arch.
+  local t="$TEST_TMP/fix-arch-rejects-apt"
+  mkdir -p "$t/home"
+  printf 'ID=arch\nPRETTY_NAME="Arch fixture"\n' >"$t/os-release"
+  local rc=0
+  OSTYPE=linux-gnu HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    bash "$ROOT_DIR/mdoctor" fix apt >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "Arch fix apt exited $rc, want 1"
+  _assert_name_error "$t/out" "$t/err" "Unknown fix target: apt" "Run 'mdoctor list' to see available targets."
+}
+
 @test "history rejects global and unknown flags without an unbound-variable crash" {
   # Issue #233: a raw flag reached history_show as COUNT and
   # `(( total > count ))` evaluated it as a variable under set -u —

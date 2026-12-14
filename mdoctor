@@ -730,8 +730,8 @@ cmd_fix() {
   fi
 
   # Platform gate (Task 1.2): macOS-only fix targets refuse on Linux
-  # before any module code runs. Only the registry used by `fix all`
-  # was gated; the dispatch case below was not.
+  # before any module code runs. Keep this ahead of registry validation:
+  # a known macOS target is foreign-platform, not an unknown name.
   case "$target" in
     homebrew|permissions|spotlight|bluetooth|audio|wifi|timemachine|disk)
       if ! is_macos; then
@@ -740,16 +740,29 @@ cmd_fix() {
       fi
       ;;
   esac
-  # Unknown targets are rejected before the session log or the styled
-  # header starts, so stdout stays empty (issue #295).
-  case "$target" in
-    homebrew|dns|disk|permissions|spotlight|bluetooth|audio|wifi|timemachine|apt|pacman|all) ;;
-    *)
-      error "Unknown fix target: ${target}"
-      echo "Run 'mdoctor list' to see available targets." >&2
-      return 1
-      ;;
-  esac
+
+  # Unknown or foreign-family targets are rejected before the session log
+  # or the styled header starts, so stdout stays empty (issue #295). The
+  # valid names come from the platform-filtered registry; `all` is the
+  # explicit meta-target rather than a registered module.
+  register_all_modules
+  local fix_target_list fix_name valid_target=false
+  fix_target_list="$(registry_names fix)"
+  if [ "$target" = all ]; then
+    valid_target=true
+  else
+    for fix_name in $fix_target_list; do
+      if [ "$fix_name" = "$target" ]; then
+        valid_target=true
+        break
+      fi
+    done
+  fi
+  if ! is_truthy "$valid_target"; then
+    error "Unknown fix target: ${target}"
+    echo "Run 'mdoctor list' to see available targets." >&2
+    return 1
+  fi
 
   # Source fix modules
   local fix_file="${MDOCTOR_DIR}/fixes/${target}.sh"
