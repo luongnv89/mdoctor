@@ -142,8 +142,75 @@ _run_thrash() {
 }
 
 @test "Linux: heavy swap + sampled iowait fails with the iowait figure" {
-  [ -f /proc/stat ] || skip "the Linux arm samples iowait only where /proc/stat exists"
   DIAG_LINUX_IOWAIT_PCT=50 _run_thrash linux "linux 50" 90
   assert_contains "$OUT" "SWAP THRASHING DETECTED: swap=90% iowait=50%"
   [ "${#ACTIONS_CRITICAL[@]}" -eq 1 ]
+}
+
+# --- Linux arm: iowait alone is not swap pressure (#294) ---------------
+# DIAG_LINUX_IOWAIT_PCT stands in for /proc/stat, so these run on any host.
+
+@test "Linux: high iowait with low swap gives no swap verdict (#294)" {
+  local io
+  for io in 21 50 99; do
+    DIAG_LINUX_IOWAIT_PCT="$io" _run_thrash linux "linux 50" 13
+    assert_not_contains "$OUT" "SWAP THRASHING"
+    assert_not_contains "$OUT" "Potential swap pressure"
+    [ "${#ACTIONS[@]}" -eq 0 ]
+  done
+}
+
+@test "Linux: swap above the pressure band + high iowait warns (#294)" {
+  DIAG_LINUX_IOWAIT_PCT=21 _run_thrash linux "linux 50" 25
+  assert_contains "$OUT" "Potential swap pressure: swap=25% iowait=21%"
+  [ "${#ACTIONS_WARNING[@]}" -eq 1 ]
+}
+
+@test "Linux: swap at the pressure-swap boundary + high iowait stays quiet (#294)" {
+  DIAG_LINUX_IOWAIT_PCT=21 _run_thrash linux "linux 50" 20
+  assert_not_contains "$OUT" "Potential swap pressure"
+  [ "${#ACTIONS[@]}" -eq 0 ]
+}
+
+@test "Linux: swap above the pressure band + iowait at the heavy-I/O boundary stays quiet (#294)" {
+  DIAG_LINUX_IOWAIT_PCT=20 _run_thrash linux "linux 50" 25
+  assert_not_contains "$OUT" "Potential swap pressure"
+  [ "${#ACTIONS[@]}" -eq 0 ]
+}
+
+# _run_iowait_trio LOAD_REC — run the three iowait consumers
+# (check_disk_iowait, check_swap_thrashing, check_cpu_io_contention) on
+# forced Linux with a stubbed load record; actions accumulate across them.
+_run_iowait_trio() {
+  _load_stack
+  source "$ROOT_DIR/checks/diagnose_performance.sh"
+  ACTIONS=() ACTIONS_CRITICAL=() ACTIONS_WARNING=()
+  export MDOCTOR_PLATFORM=linux
+  _STUB_LOAD_REC="$1"
+  perf_probe_load() { echo "$_STUB_LOAD_REC"; }
+  perf_probe_swap() { echo "linux 0 0"; }
+  OUT="$TEST_TMP/${BATS_TEST_NUMBER}.out"
+  {
+    check_disk_iowait
+    check_swap_thrashing
+    check_cpu_io_contention
+  } >"$OUT" 2>&1
+}
+
+@test "Linux: elevated iowait alone yields one iowait finding and one action (#294)" {
+  local io
+  for io in 21 25; do
+    DIAG_SWAP_PCT=13 DIAG_LINUX_IOWAIT_PCT="$io" _run_iowait_trio "0.10 8"
+    assert_contains "$OUT" "Disk I/O wait: ${io}% — elevated"
+    assert_not_contains "$OUT" "Potential swap pressure"
+    assert_not_contains "$OUT" "I/O contention detected"
+    [ "${#ACTIONS[@]}" -eq 1 ]
+    [ "${#ACTIONS_WARNING[@]}" -eq 1 ]
+  done
+}
+
+@test "Linux: high load + high iowait is still CPU+I/O contention (#294)" {
+  DIAG_SWAP_PCT=13 DIAG_LINUX_IOWAIT_PCT=21 _run_iowait_trio "99.0 2"
+  assert_contains "$OUT" "CPU+I/O contention: load=99.0 (2 cores), iowait=21%"
+  assert_not_contains "$OUT" "Potential swap pressure"
 }
