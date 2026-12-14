@@ -724,7 +724,8 @@ cmd_fix() {
   debug_log "cmd_fix target=${target:-<none>} debug=${MDOCTOR_DEBUG}"
 
   if [ -z "$target" ]; then
-    usage_fix
+    error "fix requires a target"
+    echo "Run 'mdoctor list' to see available targets." >&2
     return 1
   fi
 
@@ -753,9 +754,10 @@ cmd_fix() {
   # Source fix modules
   local fix_file="${MDOCTOR_DIR}/fixes/${target}.sh"
 
-  # Task 4.4: fix is an explicit apply — DRY_RUN defaults to false here
-  # (DRY_RUN=true in the environment opts into a dry run, honored by
-  # run_cmd_args in every module). The operations log records the session.
+  # fix is preview-only: mdoctor_context_init exports DRY_RUN=true at
+  # startup, so the default below never applies and run_cmd_args in every
+  # module prints commands instead of running them (hence the [SAFE]
+  # badge). The operations log records the session.
   DRY_RUN="${DRY_RUN:-false}"
   export DRY_RUN
   op_session_start "fix:${target}"

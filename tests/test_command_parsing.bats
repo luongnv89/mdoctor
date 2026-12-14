@@ -224,6 +224,10 @@ _assert_name_error() {
     [ "$rc" -eq 1 ] || fail "$cmd -m exited $rc, want 1"
     _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "-m/--module requires a module name" "$mod_hint"
   done
+  rc=0
+  ./mdoctor fix >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "bare fix exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "fix requires a target" "$tgt_hint"
 
   # fix's unknown-option hint goes to stderr too.
   rc=0
