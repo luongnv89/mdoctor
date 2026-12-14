@@ -698,7 +698,7 @@ cmd_clean() {
 ########################################
 
 cmd_fix() {
-  local target=""
+  local target="" target_seen=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_fix "$@" || return 0
@@ -712,7 +712,13 @@ cmd_fix() {
         return 1
         ;;
       *)
+        if is_truthy "$target_seen"; then
+          error "Unknown argument: $1"
+          echo "Usage: mdoctor fix [--debug] <target>" >&2
+          return 1
+        fi
         target="$1"
+        target_seen=true
         shift
         ;;
     esac

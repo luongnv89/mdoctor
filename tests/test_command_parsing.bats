@@ -236,6 +236,18 @@ _assert_name_error() {
   _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown option: --nosuchflag" "Run 'mdoctor fix --help' for available targets."
 }
 
+@test "fix rejects extra positional targets instead of overwriting the first" {
+  local rc=0
+  ./mdoctor fix dns apt >"$TEST_TMP/fix_extra.out" 2>"$TEST_TMP/fix_extra.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix dns apt exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/fix_extra.out" "$TEST_TMP/fix_extra.err" "Unknown argument: apt" "Usage: mdoctor fix [--debug] <target>"
+
+  rc=0
+  ./mdoctor fix bogus dns >"$TEST_TMP/fix_extra.out" 2>"$TEST_TMP/fix_extra.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix bogus dns exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/fix_extra.out" "$TEST_TMP/fix_extra.err" "Unknown argument: dns" "Usage: mdoctor fix [--debug] <target>"
+}
+
 @test "simulated Debian lane rejects pacman as an unknown fix target with empty stdout" {
   # The target allowlist comes from the platform-filtered registry: pacman
   # is Arch-family only, so it must never dispatch on Debian (issue #295).
