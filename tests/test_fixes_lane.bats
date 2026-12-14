@@ -233,6 +233,7 @@ teardown() {
   local rc=0
   fix_audio >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix audio exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Core Audio daemon restarted. Audio should resume shortly."
   printf '%s\n' "sudo killall coreaudiod" >"$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
   fix_lane_assert_sequence "$STUB_LOG" "$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
 }
@@ -245,6 +246,7 @@ teardown() {
   local rc=0
   fix_spotlight >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix spotlight exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Spotlight index rebuild initiated. This may take a while in the background."
   printf '%s\n' \
     "sudo mdutil -a -i off" \
     "sudo mdutil -E /" \
@@ -262,6 +264,7 @@ Mount point: /Volumes/Backup"
   local rc=0
   fix_timemachine >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix timemachine exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Time Machine repair check complete."
   printf '%s\n' \
     "tmutil destinationinfo" \
     "tmutil latestbackup" \
@@ -290,6 +293,7 @@ Mount point: /Volumes/Backup"
   local rc=0
   fix_wifi >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix wifi exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Wi-Fi fix complete. Connection should re-establish in a few seconds."
   printf '%s\n' \
     "networksetup -listallhardwareports" \
     "sudo ipconfig set en0 DHCP" \
@@ -341,6 +345,7 @@ Ethernet Address: aa:bb:cc:dd:ee:ff"
   local rc=0
   fix_disk >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix disk exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Disk cleanup complete. Freed approximately"
   printf '%s\n' "sudo purge" >"$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
   fix_lane_assert_sequence "$STUB_LOG" "$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
   [ ! -e "$SANDBOX_HOME/.Trash/canary-trash.txt" ] || fail "Trash canary survived force-mode fix disk"
@@ -355,6 +360,7 @@ Ethernet Address: aa:bb:cc:dd:ee:ff"
   local rc=0
   fix_bluetooth >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix bluetooth exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Bluetooth module reset. The daemon will auto-restart via launchd."
   printf '%s\n' "sudo pkill -HUP bluetoothd" >"$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
   fix_lane_assert_sequence "$STUB_LOG" "$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
 }
@@ -367,6 +373,7 @@ Ethernet Address: aa:bb:cc:dd:ee:ff"
   local rc=0
   fix_dns >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix dns exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "DNS cache flushed."
   printf '%s\n' \
     "sudo dscacheutil -flushcache" \
     "sudo killall -HUP mDNSResponder" >"$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
@@ -393,6 +400,7 @@ Ethernet Address: aa:bb:cc:dd:ee:ff"
   local rc=0
   fix_apt >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix apt exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "APT package manager fix complete."
   # The sudo stub whitelists apt-get and execs it, so each sudo'd
   # apt-get call also lands in the apt-get stub's own record below it.
   printf '%s\n' \
@@ -437,6 +445,7 @@ EOF
   local rc=0
   fix_pacman >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix pacman exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Pacman package manager fix complete."
   printf '%s\n' \
     "sudo pacman -Sy --needed --noconfirm archlinux-keyring" \
     "sudo pacman -Syu --noconfirm" >"$TEST_TMP/$BATS_TEST_NUMBER/expected.log"
@@ -452,6 +461,8 @@ EOF
   local rc=0
   fix_permissions >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix permissions exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Homebrew permissions reset."
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Permissions reset complete."
   printf '%s\n' \
     "brew --prefix" \
     "sudo chown -R $(whoami) /opt/homebrew/share /opt/homebrew/lib /opt/homebrew/Cellar" \
@@ -467,6 +478,7 @@ EOF
   local rc=0
   fix_homebrew >"$TEST_TMP/$BATS_TEST_NUMBER/out.txt" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { cat "$TEST_TMP/$BATS_TEST_NUMBER/out.txt"; fail "fix homebrew exited $rc"; }
+  assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "Homebrew fixes complete."
   printf '%s\n' \
     "brew update" \
     "brew upgrade" \
@@ -650,6 +662,95 @@ EOF
   assert_contains "$TEST_TMP/$BATS_TEST_NUMBER/out.txt" "APT not available on this system."
 }
 
+@test "fixes lane: dry-run success wording says nothing was changed for every fix module" {
+  export MDOCTOR_STUB_TMUTIL_DESTOUT="Name: TestBackup
+Mount point: /Volumes/Backup"
+  local stubdir="$TEST_TMP/$BATS_TEST_NUMBER/dry-stubbin"
+  mkdir -p "$stubdir"
+  cat > "$stubdir/pacman" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${MDOCTOR_STUB_LOG:-}" ]; then
+  printf 'pacman %s\n' "$*" >>"$MDOCTOR_STUB_LOG"
+fi
+exit 0
+EOF
+  chmod +x "$stubdir/pacman"
+  PATH="$stubdir:$PATH"
+
+  local _f _m _log _out _force _preview rc
+  for _f in "$ROOT_DIR"/fixes/*.sh; do
+    _m="$(basename "$_f" .sh)"
+    fix_lane_as_macos
+    case "$_m" in
+      apt)
+        fix_lane_as_linux
+        _force="APT package manager fix complete."
+        _preview="APT fix preview complete (nothing was changed)."
+        ;;
+      audio)
+        _force="Core Audio daemon restarted."
+        _preview="Core Audio restart preview complete (nothing was changed)."
+        ;;
+      bluetooth)
+        _force="Bluetooth module reset."
+        _preview="Bluetooth reset preview complete (nothing was changed)."
+        ;;
+      disk)
+        _force="Disk cleanup complete."
+        _preview="Disk cleanup preview complete (nothing was changed)."
+        ;;
+      dns)
+        _force="DNS cache flushed."
+        _preview="DNS flush preview complete (nothing was changed)."
+        ;;
+      homebrew)
+        _force="Homebrew fixes complete."
+        _preview="Homebrew fix preview complete (nothing was changed)."
+        ;;
+      pacman)
+        fix_lane_as_linux
+        _force="Pacman package manager fix complete."
+        _preview="Pacman fix preview complete (nothing was changed)."
+        ;;
+      permissions)
+        _force="Permissions reset complete."
+        _preview="Permissions reset preview complete (nothing was changed)."
+        ;;
+      spotlight)
+        _force="Spotlight index rebuild initiated."
+        _preview="Spotlight rebuild preview complete (nothing was changed)."
+        ;;
+      timemachine)
+        _force="Time Machine repair check complete."
+        _preview="Time Machine verification preview complete (nothing was changed)."
+        ;;
+      wifi)
+        _force="Wi-Fi fix complete."
+        _preview="Wi-Fi fix preview complete (nothing was changed)."
+        ;;
+      *)
+        fail "no dry-run success wording expectation for fix $_m"
+        ;;
+    esac
+
+    _log="$TEST_TMP/$BATS_TEST_NUMBER/dry-$_m.log"
+    _out="$TEST_TMP/$BATS_TEST_NUMBER/dry-$_m.out"
+    fix_lane_begin "$_log"
+    export DRY_RUN=true
+    # shellcheck source=/dev/null
+    source "$_f"
+    rc=0
+    "fix_$_m" >"$_out" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || { cat "$_out"; fail "fix $_m dry-run exited $rc"; }
+    assert_contains "$_out" "$_preview"
+    assert_not_contains "$_out" "$_force"
+    if [ "$_m" = permissions ]; then
+      assert_contains "$_out" "Homebrew permissions preview complete (nothing was changed)."
+      assert_not_contains "$_out" "Homebrew permissions reset."
+    fi
+  done
+}
+
 @test "fixes lane: dry-run fix all exits 0 on a brew-less macOS host (issue #220)" {
   # The reported repro: `mdoctor fix all` dry-run on macOS without
   # Homebrew. OSTYPE forces the macOS lane in the mdoctor subprocess on
@@ -685,7 +786,7 @@ EOF
     >"$t/out.txt" 2>"$t/err.txt" || rc=$?
   [ "$rc" -eq 0 ] || { tail -n 20 "$t/out.txt" >&2; fail "dry-run fix all rc=$rc on apt-less Linux"; }
   if is_arch; then
-    assert_contains "$t/out.txt" "Pacman package manager fix complete."
+    assert_contains "$t/out.txt" "Pacman fix preview complete (nothing was changed)."
   elif is_debian; then
     assert_contains "$t/out.txt" "APT not available on this system."
   else
@@ -693,6 +794,6 @@ EOF
     # is registered, so fix all runs dns only. BINMAC_NOBREW carries the
     # resolvectl stub, so fix_dns takes its resolver branch in dry-run.
     assert_contains "$t/out.txt" "Flushing Linux DNS cache"
-    assert_contains "$t/out.txt" "DNS cache flushed."
+    assert_contains "$t/out.txt" "DNS flush preview complete (nothing was changed)."
   fi
 }

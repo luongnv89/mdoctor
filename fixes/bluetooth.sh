@@ -30,7 +30,7 @@ fix_bluetooth() {
 
   say "Restarting Bluetooth daemon..."
   if run_cmd_args sudo pkill -HUP bluetoothd 2>/dev/null; then
-    status_ok "Bluetooth module reset. The daemon will auto-restart via launchd."
+    status_fix_completion "Bluetooth reset" "Bluetooth module reset. The daemon will auto-restart via launchd."
     say "If devices disconnect, re-pair them from System Settings > Bluetooth."
     return 0
   else

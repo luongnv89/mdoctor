@@ -80,7 +80,7 @@ fix_pacman() {
 
   echo
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "Pacman package manager fix complete."
+    status_fix_completion "Pacman fix" "Pacman package manager fix complete."
     return 0
   else
     status_warn "Pacman fix reported errors (see above)."

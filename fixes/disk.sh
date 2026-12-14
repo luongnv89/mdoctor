@@ -73,7 +73,7 @@ fix_disk() {
 
   echo
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "Disk cleanup complete. Freed approximately $(human_readable_kb "$freed_kb")."
+    status_fix_completion "Disk cleanup" "Disk cleanup complete. Freed approximately $(human_readable_kb "$freed_kb")."
     return 0
   else
     status_warn "Disk cleanup finished with errors (purge failed)."

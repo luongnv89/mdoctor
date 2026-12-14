@@ -799,6 +799,17 @@ is_dry_run() {
   esac
 }
 
+status_fix_completion() {
+  local preview_action="$1" force_message="$2"
+  local _dry_rc=0
+  is_dry_run || _dry_rc=$?
+  if [ "$_dry_rc" -eq 1 ]; then
+    status_ok "$force_message"
+  else
+    status_ok "${preview_action} preview complete (nothing was changed)."
+  fi
+}
+
 # cleanup_mode_name FORCE — the canonical cleanup mode label (issue
 # #106): "force" when the flag is truthy, "dry-run" otherwise. The CLI
 # names cleanup modes with exactly these two strings — the safe default
