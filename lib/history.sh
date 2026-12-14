@@ -164,6 +164,21 @@ _history_is_uint() {
 # DISPLAY HISTORY
 ########################################
 
+# _history_read FILE — load FILE into _HISTORY_LINE with the read builtin
+# (issue #293): a `$(cat)` per entry forked once per shown row, so the
+# listing cost grew ~5-9 ms per entry. Trailing newlines are stripped to
+# match `$(cat)`. Returns 1, with _HISTORY_LINE empty, when FILE cannot
+# be opened; 2>/dev/null comes before the redirect it silences.
+_HISTORY_LINE=""
+_history_read() {
+  _HISTORY_LINE=""
+  { IFS= read -r -d '' _HISTORY_LINE; true; } 2>/dev/null < "$1" || return 1
+  while [ "${_HISTORY_LINE%$'\n'}" != "$_HISTORY_LINE" ]; do
+    _HISTORY_LINE="${_HISTORY_LINE%$'\n'}"
+  done
+  return 0
+}
+
 # history_show [COUNT]
 # Displays recent health scores with trend arrows
 history_show() {
@@ -217,10 +232,11 @@ history_show() {
     # An unreadable file must still advance the index: `|| continue`
     # would jump back to the loop condition and retry the same entry
     # forever (Task 4.7).
-    if ! line="$(cat "$file" 2>/dev/null)"; then
+    if ! _history_read "$file"; then
       i=$((i + 1))
       continue
     fi
+    line="$_HISTORY_LINE"
 
     # Parse JSON fields using parameter expansion (pure Bash)
     local ts score rating warnings failures
@@ -321,8 +337,10 @@ history_show() {
     local prev_s last_s
 
     local prev_line last_line
-    prev_line="$(cat "$prev_file" 2>/dev/null)"
-    last_line="$(cat "$last_file" 2>/dev/null)"
+    _history_read "$prev_file" || true
+    prev_line="$_HISTORY_LINE"
+    _history_read "$last_file" || true
+    last_line="$_HISTORY_LINE"
 
     prev_s="${prev_line#*\"score\":}"
     prev_s="${prev_s%%,*}"
