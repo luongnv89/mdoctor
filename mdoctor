@@ -1701,7 +1701,7 @@ _cmd_help_body() {
   echo "  MDOCTOR_ASSUME_YES=true          Skip the clean --force confirmation (same as clean --yes)"
   echo "  NO_COLOR                         Disable colored output (any non-empty value; same as --no-color)"
   echo "  MDOCTOR_NO_COLOR                 Same as NO_COLOR"
-  echo "  FORCE_COLOR=1                    Styled output even when piped (NO_COLOR still wins)"
+  echo "  FORCE_COLOR=1                    Styled output even when piped or TERM=dumb (NO_COLOR still wins)"
   echo "  COLUMNS=N                        Layout width for styled output (default: terminal width)"
   echo
   echo "${BOLD}Global Options:${RESET}"

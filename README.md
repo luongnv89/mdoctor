@@ -92,7 +92,7 @@ width; `list` and `history` print one tab-separated record per line.
 | Variable | Effect |
 |----------|--------|
 | `NO_COLOR`, `MDOCTOR_NO_COLOR` | Any non-empty value drops every color; the layout stays (same as `--no-color`) |
-| `FORCE_COLOR=1` | Styled output even when piped (`NO_COLOR` still wins) |
+| `FORCE_COLOR=1` | Styled output even when piped or `TERM=dumb` (`NO_COLOR` still wins) |
 | `COLUMNS=N` | Layout width for styled output (default: the terminal width) |
 
 Outside a UTF-8 locale the boxes, meters and glyphs use ASCII.

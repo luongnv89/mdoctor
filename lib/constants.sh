@@ -99,7 +99,11 @@ mdoctor_term_init() {
   if is_truthy "$UI_STYLED" && [ "$UI_TIER" != off ]; then
     RED=$'\033[31m' GREEN=$'\033[32m' YELLOW=$'\033[33m' BLUE=$'\033[34m'
     CYAN=$'\033[36m' BOLD=$'\033[1m' DIM=$'\033[2m' RESET=$'\033[0m'
-    _MDOCTOR_EL=$'\033[K'
+    # FORCE_COLOR can style a TERM=dumb stream (issue #295): colors are
+    # what the user forced, but a dumb terminal has no erase-to-eol, so
+    # the spinner keeps its plain-mode wipe (spaces) there.
+    _MDOCTOR_EL=""
+    [ "${TERM:-}" = dumb ] || _MDOCTOR_EL=$'\033[K'
   else
     RED="" GREEN="" YELLOW="" BLUE="" CYAN="" BOLD="" DIM="" RESET=""
     _MDOCTOR_EL=""

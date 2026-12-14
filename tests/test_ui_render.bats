@@ -158,7 +158,7 @@ _run_mode() {
   bash -c 'source "$ROOT_DIR/lib/ui.sh"; ui_init; echo "$UI_STYLED $UI_TIER $UI_WIDTH"' | cat
 }
 
-@test "ui_init: FORCE_COLOR styles a pipe; NO_COLOR wins; TERM=dumb and --json stay plain" {
+@test "ui_init: FORCE_COLOR styles a pipe; NO_COLOR wins; --json stays plain" {
   [ "$(_run_mode | cut -d' ' -f1)" = false ] || fail "pipe without FORCE_COLOR is styled"
   [ "$(FORCE_COLOR=1 _run_mode | cut -d' ' -f1-2)" = "true ansi256" ] || fail "FORCE_COLOR: $(FORCE_COLOR=1 _run_mode)"
   [ "$(FORCE_COLOR=1 COLORTERM=truecolor _run_mode | cut -d' ' -f1-2)" = "true rgb" ] || fail "truecolor tier"
@@ -166,8 +166,40 @@ _run_mode() {
   [ "$(FORCE_COLOR=1 NO_COLOR=1 _run_mode | cut -d' ' -f1-2)" = "true off" ] || fail "NO_COLOR must win over FORCE_COLOR"
   [ "$(FORCE_COLOR=1 MDOCTOR_NO_COLOR=1 _run_mode | cut -d' ' -f1-2)" = "true off" ] || fail "MDOCTOR_NO_COLOR"
   [ "$(FORCE_COLOR=0 _run_mode | cut -d' ' -f1)" = false ] || fail "FORCE_COLOR=0 must not force"
-  [ "$(FORCE_COLOR=1 TERM=dumb _run_mode | cut -d' ' -f1)" = false ] || fail "TERM=dumb must be plain"
   [ "$(FORCE_COLOR=1 MDOCTOR_UI_PLAIN=1 _run_mode | cut -d' ' -f1)" = false ] || fail "machine format must be plain"
+  [ "$(FORCE_COLOR=1 JSON_ENABLED=true _run_mode | cut -d' ' -f1)" = false ] || fail "--json must be plain"
+}
+
+@test "ui_init: FORCE_COLOR wins over TERM=dumb or unset; NO_COLOR and --json still win (issue #295)" {
+  [ "$(TERM=dumb _run_mode | cut -d' ' -f1)" = false ] || fail "TERM=dumb without FORCE_COLOR must stay plain"
+  [ "$(FORCE_COLOR=1 TERM=dumb _run_mode | cut -d' ' -f1-2)" = "true ansi" ] \
+    || fail "FORCE_COLOR must style TERM=dumb: $(FORCE_COLOR=1 TERM=dumb _run_mode)"
+  [ "$(FORCE_COLOR=yes TERM=dumb _run_mode | cut -d' ' -f1)" = true ] || fail "FORCE_COLOR=yes must style TERM=dumb"
+  [ "$(FORCE_COLOR=0 TERM=dumb _run_mode | cut -d' ' -f1)" = false ] || fail "FORCE_COLOR=0 must not force"
+  [ "$( (unset TERM; FORCE_COLOR=1 _run_mode) | cut -d' ' -f1)" = true ] || fail "FORCE_COLOR must style an unset TERM"
+  [ "$(FORCE_COLOR=1 NO_COLOR=1 TERM=dumb _run_mode | cut -d' ' -f1-2)" = "false off" ] \
+    || fail "NO_COLOR+FORCE_COLOR+TERM=dumb must be plain: $(FORCE_COLOR=1 NO_COLOR=1 TERM=dumb _run_mode)"
+  [ "$(FORCE_COLOR=1 MDOCTOR_NO_COLOR=1 TERM=dumb _run_mode | cut -d' ' -f1)" = false ] || fail "MDOCTOR_NO_COLOR+TERM=dumb must be plain"
+  [ "$(FORCE_COLOR=1 MDOCTOR_UI_PLAIN=1 TERM=dumb _run_mode | cut -d' ' -f1)" = false ] || fail "machine format must be plain"
+}
+
+@test "mdoctor output under TERM=dumb: FORCE_COLOR colors it, NO_COLOR or --no-color drops every ESC (issue #295)" {
+  local esc=$'\033' out
+  out="$(FORCE_COLOR=1 TERM=dumb "$ROOT_DIR/mdoctor" version 2>&1; FORCE_COLOR=1 TERM=dumb "$ROOT_DIR/mdoctor" help 2>&1)"
+  [[ "$out" == *"$esc["* ]] || fail "FORCE_COLOR=1 TERM=dumb help printed no escape code"
+  out="$(FORCE_COLOR=1 NO_COLOR=1 TERM=dumb "$ROOT_DIR/mdoctor" help 2>&1)"
+  [[ "$out" != *"$esc"* ]] || fail "NO_COLOR+FORCE_COLOR+TERM=dumb printed an escape code"
+  out="$(FORCE_COLOR=1 TERM=dumb "$ROOT_DIR/mdoctor" --no-color help 2>&1)"
+  [[ "$out" != *"$esc"* ]] || fail "--no-color+FORCE_COLOR+TERM=dumb printed an escape code"
+  out="$(TERM=dumb "$ROOT_DIR/mdoctor" help 2>&1)"
+  [[ "$out" != *"$esc"* ]] || fail "TERM=dumb without FORCE_COLOR printed an escape code"
+}
+
+@test "mdoctor_term_init: no erase-to-eol on TERM=dumb even when FORCE_COLOR styles it" {
+  out="$(FORCE_COLOR=1 TERM=dumb bash -c 'source "$ROOT_DIR/lib/constants.sh"; mdoctor_term_init; printf "%s|%q" "$UI_STYLED" "$_MDOCTOR_EL"' | cat)"
+  [ "$out" = "true|''" ] || fail "TERM=dumb erase-to-eol: $out"
+  out="$(FORCE_COLOR=1 TERM=xterm bash -c 'source "$ROOT_DIR/lib/constants.sh"; mdoctor_term_init; printf "%s|%q" "$UI_STYLED" "$_MDOCTOR_EL"' | cat)"
+  [ "$out" = "true|\$'\\E[K'" ] || [ "$out" = "true|\$'\\033[K'" ] || fail "xterm erase-to-eol: $out"
 }
 
 @test "ui_init: width comes from COLUMNS, floors at 20, defaults to 80" {
