@@ -198,27 +198,6 @@ registry_names() {
   printf '%s\n' "$out"
 }
 
-# registry_available_text TYPE — "Available modules: a, b, c" derived line.
-registry_available_text() {
-  local type="$1"
-  local label="${2:-Available modules}"
-  local names
-  names="$(registry_names "$type")"
-  # shellcheck disable=SC2086
-  local IFS=" "
-  local joined=""
-  local n
-  # Bash 3.2 compatible join with ", ".
-  for n in $names; do
-    if [ -z "$joined" ]; then
-      joined="$n"
-    else
-      joined="$joined, $n"
-    fi
-  done
-  printf '%s: %s\n' "$label" "$joined"
-}
-
 # registry_help_group TYPE — "  Category:  name [RISK], ..." lines grouped
 # Hardware / System / Software, derived from the registry.
 registry_help_group() {

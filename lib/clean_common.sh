@@ -98,14 +98,14 @@ run_single_cleanup_module() {
 
   if ! is_valid_cleanup_module "$module_list" "$selected_module"; then
     error "Unknown cleanup module: ${selected_module}"
-    registry_available_text cleanup "Available modules"
+    echo "Run 'mdoctor list' to see available modules." >&2
     return 1
   fi
 
   local clean_file="${MDOCTOR_DIR}/cleanups/${selected_module}.sh"
   if [ ! -f "$clean_file" ]; then
     error "Unknown cleanup module: ${selected_module}"
-    registry_available_text cleanup "Available modules"
+    echo "Run 'mdoctor list' to see available modules." >&2
     return 1
   fi
 

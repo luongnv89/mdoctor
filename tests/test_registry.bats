@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # Task 8.1 (#75): module registry is the single source of truth.
 # - cleanup/check lists declared once (lib/registry.sh), not 13 places
-# - apt appears in help + both "Available modules" error messages (derived)
+# - apt appears in help + `mdoctor list` (derived); unknown-module errors
+#   point at `mdoctor list` instead of printing a list (issue #295)
 # - doctor.sh carries no register_module duplicate; count derived
 # - throwaway registry entry propagates to list/help/errors/dispatch lookup
 
@@ -42,6 +43,9 @@ setup() {
   # F-DEAD-003 / F-DEAD-006: unreferenced helpers were deleted, not kept.
   grep -n 'list_modules()' "${REPO_ROOT}/lib/metadata.sh" && return 1 || true
   grep -n 'is_supported_platform()' "${REPO_ROOT}/lib/platform.sh" && return 1 || true
+  # Issue #295: the error-path list renders went with the lists.
+  grep -n 'list_modules_by_category()' "${REPO_ROOT}/lib/metadata.sh" && return 1 || true
+  grep -n 'registry_available_text()' "${REPO_ROOT}/lib/registry.sh" && return 1 || true
 }
 
 @test "check dispatch reads the registry function column (issue #91)" {
@@ -50,7 +54,7 @@ setup() {
   grep -q 'get_module_func "$module" check' "${REPO_ROOT}/mdoctor"
 }
 
-@test "help and Available-modules errors are registry-derived (platform-filtered)" {
+@test "help and list are registry-derived (platform-filtered); errors point at list" {
   run "$REPO_ROOT/mdoctor" help
   if is_macos; then
     [[ "$output" == *"xcode [MED]"* ]]
@@ -63,17 +67,21 @@ setup() {
     [[ "$output" == *"pacman [MED]"* ]]
     [[ "$output" != *"apt [MED]"* ]]
   fi
+  run "$REPO_ROOT/mdoctor" list
+  local n
+  for n in $(registry_names cleanup); do
+    [[ "$output" == *"cleanup	${n}	"* ]]
+  done
   run "$REPO_ROOT/mdoctor" clean -m bogus_nope_xyz
-  local derived
-  derived=$(registry_available_text cleanup "Available modules")
-  [[ "$output" == *"$derived"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown cleanup module: bogus_nope_xyz"* ]]
+  [[ "$output" == *"Run 'mdoctor list' to see available modules."* ]]
+  [[ "$output" != *"Available modules"* ]]
 }
 
 @test "throwaway registry entry propagates to names, help, errors and func lookup" {
   register_module cleanup throwaway_probe_xyz System LOW clean_trash "Throwaway probe"
   run registry_names cleanup
-  [[ "$output" == *"throwaway_probe_xyz"* ]]
-  run registry_available_text cleanup "Available modules"
   [[ "$output" == *"throwaway_probe_xyz"* ]]
   run registry_help_group cleanup
   [[ "$output" == *"throwaway_probe_xyz"* ]]

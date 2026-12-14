@@ -413,13 +413,11 @@ cmd_check() {
     case "$1" in
       --module|-m)
         # Issue #105: guard the arity before consuming $2 — under `set -u`
-        # a missing value crashed on "$2: unbound variable". The list
-        # reuses the same registry-derived render the unknown-module
-        # error below prints.
+        # a missing value crashed on "$2: unbound variable". Issue #295:
+        # one error line plus the 'mdoctor list' hint, all on stderr.
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
-          register_all_modules
-          { echo "Available check modules:"; list_modules_by_category check; } >&2
+          echo "Run 'mdoctor list' to see available modules." >&2
           return 1
         fi
         module="$2"
@@ -441,14 +439,9 @@ cmd_check() {
     export JSON_ENABLED=true
   fi
 
-  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
-  export MDOCTOR_VERSION_FULL
-  if ! is_truthy "$json_flag" && ! is_truthy "$UI_STYLED"; then
-    echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
-  fi
-
   if [ -n "$module" ]; then
-    # Run a single check module — allowlisted before anything is sourced.
+    # Single check module — allowlisted before anything is sourced or
+    # printed, so a rejected name leaves stdout empty (issue #295).
     source "${MDOCTOR_DIR}/lib/metadata.sh"
     source "${MDOCTOR_DIR}/lib/registry.sh"
     register_all_modules
@@ -462,11 +455,19 @@ cmd_check() {
           fi
           ;;
       esac
-      # The list goes to stderr so stdout stays empty (clean for --json).
       error "Unknown check module: ${module}"
-      { echo "Available check modules:"; list_modules_by_category check; } >&2
+      echo "Run 'mdoctor list' to see available modules." >&2
       return 1
     fi
+  fi
+
+  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
+  export MDOCTOR_VERSION_FULL
+  if ! is_truthy "$json_flag" && ! is_truthy "$UI_STYLED"; then
+    echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
+  fi
+
+  if [ -n "$module" ]; then
     local check_file="${MDOCTOR_DIR}/checks/${module}.sh"
     if [ ! -f "$check_file" ]; then
       error "Check module file missing: ${check_file}"
@@ -611,7 +612,7 @@ cmd_clean_check_module() {
       ;;
   esac
   error "Unknown cleanup module: $2"
-  registry_available_text cleanup "Available modules" >&2
+  echo "Run 'mdoctor list' to see available modules." >&2
   return 1
 }
 
@@ -646,11 +647,10 @@ cmd_clean() {
       --dry-run|-n) saw_dry_run=true; shift ;;
       --module|-m)
         # Issue #105: same arity guard as cmd_check — name the flag and
-        # reuse the unknown-module error's registry-derived list.
+        # point at 'mdoctor list' (issue #295), all on stderr.
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
-          register_all_modules
-          registry_available_text cleanup "Available modules" >&2
+          echo "Run 'mdoctor list' to see available modules." >&2
           return 1
         fi
         # Issue #288: a second -m used to silently replace the first.
@@ -667,13 +667,14 @@ cmd_clean() {
   cmd_clean_check_flags "$force" "$saw_dry_run" "$interactive" "$module" || return 1
   mdoctor_validate_days_env || return 2
 
-  version_line
   register_all_modules
   local cleanup_list
   cleanup_list="$(registry_names cleanup)"
+  # Validate before version_line: a rejected name leaves stdout empty (#295).
+  [ -z "$module" ] || cmd_clean_check_module "$cleanup_list" "$module" || return 1
+  version_line
 
   if [ -n "$module" ]; then
-    cmd_clean_check_module "$cleanup_list" "$module" || return 1
     # Issue #288: a declined confirmation (MDOCTOR_RC_CANCELLED) exits 0.
     run_single_cleanup_module "$cleanup_list" "$module" "$force" ||
       { local _rc=$?; is_truthy "${MDOCTOR_CLEAN_CANCELLED:-false}" || return "$_rc"; }
@@ -707,7 +708,7 @@ cmd_fix() {
     case "$1" in
       -*)
         error "Unknown option: $1"
-        echo "Run 'mdoctor fix --help' for available targets."
+        echo "Run 'mdoctor fix --help' for available targets." >&2
         return 1
         ;;
       *)
@@ -736,6 +737,16 @@ cmd_fix() {
         error "Fix target '${target}' is macOS-only (running on $(platform_name))."
         return 1
       fi
+      ;;
+  esac
+  # Unknown targets are rejected before the session log or the styled
+  # header starts, so stdout stays empty (issue #295).
+  case "$target" in
+    homebrew|dns|disk|permissions|spotlight|bluetooth|audio|wifi|timemachine|apt|pacman|all) ;;
+    *)
+      error "Unknown fix target: ${target}"
+      echo "Run 'mdoctor list' to see available targets." >&2
+      return 1
       ;;
   esac
 
@@ -807,7 +818,7 @@ cmd_fix() {
       ;;
     *)
       error "Unknown fix target: ${target}"
-      echo "Run 'mdoctor fix --help' for available targets."
+      echo "Run 'mdoctor list' to see available targets." >&2
       fix_rc=1
       ;;
   esac

@@ -119,33 +119,3 @@ risk_badge() {
     *)    echo "[$risk]" ;;
   esac
 }
-
-# list_modules_by_category TYPE → prints modules grouped by category
-list_modules_by_category() {
-  local filter_type="${1:-}"
-  local cat
-  local i
-
-  # Print Hardware first, then System, then Software
-  for cat in Hardware System Software; do
-    local found=0
-    i=0
-    while (( i < _MOD_COUNT )); do
-      if [ "${_MOD_CATS[$i]}" = "$cat" ]; then
-        if [ -z "$filter_type" ] || [ "${_MOD_TYPES[$i]}" = "$filter_type" ]; then
-          if [ "$found" -eq 0 ]; then
-            echo "  ${cat}:"
-            found=1
-          fi
-          # "[RISK]" inline (issue #102): risk_badge only wraps the token
-          # in brackets — the $(…) capture forked once per row.
-          printf "    %-14s %-6s %s\n" \
-            "${_MOD_NAMES[$i]}" \
-            "[${_MOD_RISKS[$i]}]" \
-            "${_MOD_DESCS[$i]}"
-        fi
-      fi
-      i=$((i + 1))
-    done
-  done
-}
