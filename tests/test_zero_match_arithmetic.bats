@@ -32,5 +32,9 @@ teardown_file() {
 @test "check -m updates is stderr-silent on the zero-match path" {
   ./mdoctor check -m updates >"$TEST_TMP/updates.out" 2>"$TEST_TMP/updates.err"
   assert_not_contains "$TEST_TMP/updates.err" "syntax error"
-  [ ! -s "$TEST_TMP/updates.err" ] || fail "Expected empty stderr for check -m updates"
+  # Issue #293: with stdout off a terminal, the module notes each slow
+  # probe on stderr ("... <what>"); any other stderr line is a leak.
+  if grep -v '^\.\.\. ' "$TEST_TMP/updates.err" | grep -q .; then
+    fail "Expected no stderr besides progress notes for check -m updates: $(cat "$TEST_TMP/updates.err")"
+  fi
 }
