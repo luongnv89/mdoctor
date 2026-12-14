@@ -557,6 +557,18 @@ step() {
   progress_start "$title"
 }
 
+# progress_note TEXT — one "... TEXT" line on stderr before a probe that
+# can take seconds (issue #293): without a terminal there is no spinner,
+# and piped output went silent until the probe returned. Silent when the
+# spinner runs and under --json. Not a status line: never counted,
+# reported or recorded, and no two-space indent, so parsers of status
+# lines never match it.
+progress_note() {
+  _spinner_wanted && return 0
+  is_truthy "${JSON_ENABLED:-false}" && return 0
+  printf '... %s\n' "$1" >&2
+}
+
 section_title() {
   local title="$1"
   if is_truthy "${UI_STYLED:-false}"; then
