@@ -32,7 +32,7 @@ check_updates_basic() {
     # the parallel prefetch probes when doctor.sh warmed it (#101).
     if command -v softwareupdate >/dev/null 2>&1; then   # presence probe — the listing is timeout-capped
       local _su_out="" _su_rc=0
-      progress_note "checking for macOS updates (softwareupdate -l, can take several seconds)"
+      progress_note "checking for macOS updates (softwareupdate -l, can take several seconds)"   # names the timeout-capped probe below
       _su_out=$(perf_probe_out softwareupdate_list) || _su_rc=$?   # timeout-capped probe (see dispatch)
       if [ "$_su_rc" -eq 124 ]; then
         status_info "softwareupdate -l timed out (timeout ${MDOCTOR_UPDATE_TIMEOUT_S}s) — update status unknown."
@@ -53,7 +53,7 @@ check_updates_basic() {
     # (issue #101); served by the parallel prefetch when warmed.
     if command -v apt-get >/dev/null 2>&1; then
       local upgradable upgradable_raw _au_out="" _au_rc=0
-      progress_note "listing upgradable packages (apt list --upgradable)"
+      progress_note "listing upgradable packages (apt list --upgradable)"   # names the timeout-capped probe below
       _au_out=$(perf_probe_out apt_upgradable) || _au_rc=$?
       upgradable_raw=$(printf '%s\n' "$_au_out" | grep -c 'upgradable' || true)
       upgradable=$(to_int "$upgradable_raw")
