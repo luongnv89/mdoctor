@@ -89,6 +89,12 @@ _load_registry() {
   esac
 }
 
+@test "registry: fix is [SAFE] read-only — it only previews (issue #295)" {
+  _load_registry
+  [ "$(command_risk fix)" = "SAFE" ] || fail "fix rated $(command_risk fix), want SAFE"
+  [ "$(command_class "$(command_risk fix)")" = "read-only" ]
+}
+
 @test "help renders a class badge on every command-table row" {
   ./mdoctor help >"$TEST_TMP/help.out" 2>&1
   assert_contains "$TEST_TMP/help.out" "Commands:"
@@ -109,8 +115,11 @@ _load_registry() {
   ./mdoctor help | cat -v >"$TEST_TMP/help.catv"
   grep -E '^  check +\[SAFE\] +read-only' "$TEST_TMP/help.catv" >/dev/null \
     || fail "read-only class not text-marked on the check row"
-  grep -E '^  fix +\[MED\] +modifies' "$TEST_TMP/help.catv" >/dev/null \
-    || fail "modifies class not text-marked on the fix row"
+  grep -E '^  update +\[MED\] +modifies' "$TEST_TMP/help.catv" >/dev/null \
+    || fail "modifies class not text-marked on the update row"
+  # fix is dry-run only, so it is read-only (issue #295).
+  grep -E '^  fix +\[SAFE\] +read-only' "$TEST_TMP/help.catv" >/dev/null \
+    || fail "fix row not badged [SAFE] read-only"
   grep -E '^  clean +\[HIGH\] +deletes' "$TEST_TMP/help.catv" >/dev/null \
     || fail "deletes class not text-marked on the clean row"
   # And the badge→class legend names all three classes in plain text.

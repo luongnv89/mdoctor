@@ -10,7 +10,7 @@
 # Commands (badge = what the command can change; see lib/registry.sh):
 #   check      [SAFE]  Run system health audit (read-only)
 #   clean      [HIGH]  Run system cleanup (dry-run by default)
-#   fix        [MED]   Apply common fixes
+#   fix        [SAFE]  Preview common fixes (dry-run only)
 #   diagnose   [SAFE]  Run active performance diagnosis with bottleneck detection
 #   info       [SAFE]  Show system information summary
 #   list       [SAFE]  List all modules with category & risk

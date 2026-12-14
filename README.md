@@ -60,7 +60,7 @@ recommended first command.
 | `mdoctor check` | `[SAFE]` | Run full system health audit (20 checks on macOS / 18 on Linux, read-only) |
 | `mdoctor check --json` | `[SAFE]` | JSON output for automation |
 | `mdoctor clean` | `[HIGH]` | Run system cleanup (dry-run by default, 11 on macOS / 10 on Linux) |
-| `mdoctor fix <target>` | `[MED]` | Preview common fixes (dry-run only, 9 on macOS / 2 on Linux) |
+| `mdoctor fix <target>` | `[SAFE]` | Preview common fixes (dry-run only, 9 on macOS / 2 on Linux) |
 | `mdoctor diagnose` | `[SAFE]` | Run active performance diagnosis (read-only — prints remedies, never runs them) |
 | `mdoctor info` | `[SAFE]` | Show system information summary |
 | `mdoctor list` | `[SAFE]` | List all modules with category & risk level |
