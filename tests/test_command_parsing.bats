@@ -279,6 +279,40 @@ _assert_name_error() {
   _assert_name_error "$t/out" "$t/err" "Unknown fix target: apt" "Run 'mdoctor list' to see available targets."
 }
 
+@test "simulated Debian derivative lane accepts apt and still rejects pacman" {
+  # ID_LIKE=debian derivatives (MX Linux, Devuan re-spins, ...) are inside
+  # the installer's supported Debian family, so the platform-filtered fix
+  # registry must offer apt there too (review finding on issue #295).
+  if [ "$(uname -s)" != "Linux" ]; then
+    skip "Linux-only os-release lane simulation"
+  fi
+  local t="$TEST_TMP/fix-debian-derivative-apt"
+  mkdir -p "$t/home"
+  printf 'ID=mx\nID_LIKE=debian\nPRETTY_NAME="MX Linux fixture"\n' >"$t/os-release"
+
+  local rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor list >"$t/list.out" 2>"$t/list.err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "derivative mdoctor list exited $rc, want 0: $(cat "$t/list.err")"
+  grep -q "^fix	apt	" "$t/list.out" || fail "apt fix target missing from derivative 'mdoctor list'"
+  if grep -q "^fix	pacman	" "$t/list.out"; then
+    fail "pacman fix target present in derivative 'mdoctor list'"
+  fi
+
+  rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix apt >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "derivative fix apt exited $rc, want 0: $(cat "$t/err")"
+  grep -q "APT" "$t/out" || fail "derivative fix apt did not dispatch the APT module: $(cat "$t/out")"
+  assert_not_contains "$t/err" "Unknown fix target: apt"
+
+  rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix pacman >"$t/pacman.out" 2>"$t/pacman.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "derivative fix pacman exited $rc, want 1"
+  _assert_name_error "$t/pacman.out" "$t/pacman.err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+}
+
 @test "history rejects global and unknown flags without an unbound-variable crash" {
   # Issue #233: a raw flag reached history_show as COUNT and
   # `(( total > count ))` evaluated it as a variable under set -u —

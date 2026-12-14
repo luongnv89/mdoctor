@@ -98,11 +98,17 @@ is_linux() {
   [ "$MDOCTOR_PLATFORM" = "linux" ]
 }
 
-# Returns true for Debian-family: debian, ubuntu, linuxmint, pop, raspbian, etc.
+# Returns true for Debian-family: debian, ubuntu, linuxmint, pop, raspbian,
+# etc. Matches ID directly, plus a space-separated debian token in ID_LIKE
+# (MX Linux reports ID=mx ID_LIKE=debian), mirroring the installer's distro
+# family gate.
 is_debian() {
   is_linux || return 1
   case "$MDOCTOR_DISTRO" in
     debian|ubuntu|linuxmint|pop|raspbian|elementary|zorin|kali) return 0 ;;
+  esac
+  case " ${MDOCTOR_DISTRO_LIKE:-} ${ID_LIKE:-} " in
+    *" debian "*) return 0 ;;
     *) return 1 ;;
   esac
 }
