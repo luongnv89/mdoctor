@@ -776,6 +776,11 @@ check_swap_thrashing() {
       status_warn "Potential swap pressure: ${detail}"
       add_diagnosis_action "warning" "System approaching swap thrashing conditions. Monitor memory usage and consider freeing RAM."
       ;;
+    *)
+      # A quiet system still gets a line under the heading, like the
+      # "No zombie processes." line (issue #292, diagnose-bench-5).
+      status_ok "No swap thrashing detected."
+      ;;
   esac
 }
 
@@ -788,13 +793,17 @@ check_cpu_io_contention() {
 
   if is_macos; then
     # macOS does not expose Linux-style CPU iowait; skip this correlation
-    # rather than using unrelated memory counters as a disk I/O proxy.
+    # rather than using unrelated memory counters as a disk I/O proxy —
+    # but say so, so the section is never an empty heading (issue #292,
+    # diagnose-bench-5).
+    status_info "Skipping CPU+I/O contention check: macOS does not expose iowait."
     return 0
   else
     # Sampling: lib/perf_probes.sh (DIAG_LOADAVG / DIAG_CORES fixed
     # inputs are applied inside the probe, like every other consumer).
     local probe_load
     if ! probe_load=$(perf_probe_load 2>/dev/null); then
+      status_info "Skipping CPU+I/O contention check: load probe unavailable."
       return 0
     fi
     read -r load1 cores _ <<< "$probe_load"
@@ -803,8 +812,10 @@ check_cpu_io_contention() {
     fi
   fi
 
-  [ -z "$load1" ] && return 0
-  [ -z "$cores" ] && return 0
+  if [ -z "$load1" ] || [ -z "$cores" ]; then
+    status_info "Skipping CPU+I/O contention check: load probe unavailable."
+    return 0
+  fi
 
   local load_int threshold
   # trunc(load1*100) via string decimal shift — same as the retired
@@ -820,6 +831,10 @@ check_cpu_io_contention() {
   if (( load_int > threshold && iowait_pct > MDOCTOR_DIAG_LOAD_IO )); then
     status_fail "CPU+I/O contention: load=${load1} (${cores} cores), iowait=${iowait_pct}%"
     add_diagnosis_action "critical" "System is CPU-bound AND I/O-bound. The bottleneck is likely disk performance. Consider SSD upgrade or reducing I/O workload."
+  else
+    # A quiet system still gets a line under the heading (issue #292,
+    # diagnose-bench-5).
+    status_ok "No correlated bottlenecks."
   fi
 }
 
