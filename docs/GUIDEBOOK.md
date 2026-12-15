@@ -194,7 +194,7 @@ mdoctor fix all          # Preview all applicable fixes for this platform
 
 ```bash
 mdoctor diagnose          # Active performance diagnosis (read-only)
-mdoctor diagnose --debug  # Same run with structured debug diagnostics
+mdoctor diagnose --debug  # Same run, plus per-probe [DEBUG] records on stderr
 ```
 
 ---
@@ -237,8 +237,11 @@ mdoctor check -m disk --json       # Single module as JSON
 **Plain or styled output** — On a terminal every command draws boxes, tables and meters; piped or redirected output is plain text (`list` and `history` print one tab-separated record per line, status reads `[ok]`/`[warn]`/`[FAIL]`/`[info]`). `--no-color` (or `NO_COLOR=1`) drops color, `FORCE_COLOR=1` keeps the styled view when piped or under `TERM=dumb`, `COLUMNS=N` sets its width, and `mdoctor clean --verbose` keeps the full log lines on a terminal.
 
 **See what a command is doing** — `--debug` turns on structured debug
-diagnostics (accepted by `check`, `clean`, `fix`, `diagnose`, `update`);
-`MDOCTOR_DEBUG=true` does the same from the environment:
+diagnostics on stderr (accepted by `check`, `clean`, `fix`, `diagnose`,
+`update`); `MDOCTOR_DEBUG=true` does the same from the environment.
+`diagnose` emits one `[DEBUG] probe=<name> source=lib/perf_probes.sh
+duration_s=<n> rc=<n>` record per probe, plus `probe=<name> sampled=…
+threshold=…` records for the thresholded probes:
 
 ```bash
 mdoctor diagnose --debug
