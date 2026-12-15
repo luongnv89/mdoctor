@@ -1592,6 +1592,34 @@ update_from_tag() {
   echo "Current version: $("${MDOCTOR_DIR}"/mdoctor version 2>/dev/null || echo "mdoctor $(mdoctor_version_full)")"
 }
 
+# update_fetch_head_sha — print the object sha of the for-merge entry in
+# the FETCH_HEAD of $MDOCTOR_DIR (nothing when there is none).
+#
+# `git fetch <remote> <branch>` guarantees only a fresh FETCH_HEAD — the
+# remote-tracking ref refs/remotes/<remote>/<branch> is refreshed just
+# when the remote's configured fetch refspec happens to cover the branch,
+# which stable-tag clones never do (their refspec is pinned to a single
+# tag) and custom refspecs may not. `git rev-parse FETCH_HEAD` is not a
+# safe shortcut either: it reads the FIRST line even when that line is a
+# not-for-merge entry (an auto-followed tag). The for-merge entry is the
+# line without the not-for-merge marker — exactly the object `git pull`
+# would merge.
+update_fetch_head_sha() {
+  local fh_file
+  fh_file="$(git -C "$MDOCTOR_DIR" rev-parse --git-path FETCH_HEAD 2>/dev/null || true)"
+  [ -n "$fh_file" ] || return 1
+  # --git-path prints a path relative to the fetch cwd (MDOCTOR_DIR here)
+  # unless the gitdir lives elsewhere — anchor relative paths there.
+  case "$fh_file" in
+    /*) ;;
+    *) fh_file="${MDOCTOR_DIR}/${fh_file}" ;;
+  esac
+  [ -f "$fh_file" ] || return 1
+  # Lines are `<oid>\t\t<desc>` for merge and `<oid>\tnot-for-merge\t<desc>`
+  # otherwise; awk's whitespace splitting makes $1 the oid either way.
+  awk '!/not-for-merge/ && NF {print $1; exit}' "$fh_file"
+}
+
 update_from_branch() {
   local remote="$1" branch="$2" remote_ref="$3" check_only="$4"
 
@@ -1610,7 +1638,13 @@ update_from_branch() {
 
   local local_sha remote_sha local_short remote_short
   local_sha="$(git -C "$MDOCTOR_DIR" rev-parse HEAD 2>/dev/null || true)"
-  remote_sha="$(git -C "$MDOCTOR_DIR" rev-parse "$remote_ref" 2>/dev/null || true)"
+  # Resolve the exact object the explicit fetch just wrote to FETCH_HEAD —
+  # never the remote-tracking ref ${remote_ref}, which the plain
+  # `git fetch <remote> <branch>` above refreshes only when the remote's
+  # configured fetch refspec covers the branch. On stable-tag clones (and
+  # custom-refspec remotes) ${remote_ref} is stale or absent entirely, so
+  # comparing or merging it would update to the wrong commit or fail.
+  remote_sha="$(update_fetch_head_sha || true)"
 
   if [ -z "$local_sha" ] || [ -z "$remote_sha" ]; then
     error "Unable to resolve local/remote git refs for update check."
@@ -1631,10 +1665,11 @@ update_from_branch() {
     return 0
   fi
 
-  # Merge the already-fetched remote ref quietly: no "Updating X..Y /
-  # Fast-forward" line and no diffstat — the summary below carries the
-  # version-from-to line instead (#291).
-  if ! git -C "$MDOCTOR_DIR" merge --ff-only --no-stat "$remote_ref" >/dev/null; then
+  # Merge the exact fetched object quietly (the same object the comparison
+  # above used — again not ${remote_ref}, which can be stale or absent on
+  # tag-refspec clones): no "Updating X..Y / Fast-forward" line and no
+  # diffstat — the summary below carries the version-from-to line (#291).
+  if ! git -C "$MDOCTOR_DIR" merge --ff-only --no-stat "$remote_sha" >/dev/null; then
     error "Update failed. Repository may have local changes or diverged history."
     echo "Try resolving git state manually in: ${MDOCTOR_DIR}"
     return 1

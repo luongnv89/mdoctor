@@ -115,3 +115,35 @@ setup() {
   ! grep -q "Fast-forward" "$TEST_TMP/upd-stable.out" || fail "stable update leaked Fast-forward output"
   ! grep -q "files changed" "$TEST_TMP/upd-stable.out" || fail "stable update leaked a diffstat"
 }
+
+# --- FETCH_HEAD resolution when the refspec does not cover the branch ---
+# Regression for the review finding on #291: `git fetch <remote> <branch>`
+# guarantees a fresh FETCH_HEAD only — refs/remotes/<remote>/<branch> is
+# refreshed just when the remote's configured fetch refspec covers the
+# branch. Stable-tag clones pin that refspec to one tag, so origin/main
+# stays absent (or stale) and resolving/merging it updates the wrong
+# commit or fails outright.
+
+@test "main-channel update tracks FETCH_HEAD when the fetch refspec does not cover the branch" {
+  mkdir -p "$TEST_TMP/fh/bin"
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-fh" \
+    MDOCTOR_BIN_DIR="$TEST_TMP/fh/bin" HOME="$TEST_TMP/home" \
+    ./install.sh --channel main >"$TEST_TMP/fh-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/fh-install.out"; fail "main install (fetch-head) failed"; }
+  # Pin the fetch refspec to a single tag (what a stable-tag clone has)
+  # and drop the remote-tracking ref, so the explicit branch fetch cannot
+  # refresh refs/remotes/origin/main — only FETCH_HEAD carries the object.
+  git -C "$TEST_TMP/install-fh" config remote.origin.fetch "+refs/tags/v9.9.9:refs/tags/v9.9.9"
+  git -C "$TEST_TMP/install-fh" update-ref -d refs/remotes/origin/main 2>/dev/null || true
+  echo "# fetch-head" >>"$TEST_TMP/remote/README.md"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "fetch-head bump"
+  HOME="$TEST_TMP/home" "$TEST_TMP/install-fh/mdoctor" update --channel main >"$TEST_TMP/fh.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/fh.out"; fail "update failed although the explicit fetch succeeded"; }
+  assert_contains "$TEST_TMP/fh.out" "Update complete:"
+  assert_contains "$TEST_TMP/fh.out" "Current version:"
+  [ "$(git -C "$TEST_TMP/install-fh" rev-parse HEAD)" = "$(git -C "$TEST_TMP/remote" rev-parse main)" ] \
+    || fail "HEAD did not advance to the fetched remote main"
+  ! grep -q "Fast-forward" "$TEST_TMP/fh.out" || fail "raw Fast-forward line leaked"
+  ! grep -q "files changed" "$TEST_TMP/fh.out" || fail "diffstat summary leaked"
+}
