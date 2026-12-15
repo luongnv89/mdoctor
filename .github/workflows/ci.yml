@@ -464,6 +464,18 @@ jobs:
       - name: Fetch release tags for stable-channel install
         run: git fetch --depth=1 origin "+refs/tags/v*:refs/tags/v*"
 
+      # Same GNU-timeout provisioning as the Test (macOS) lanes above:
+      # tests/run.sh wraps each .bats file in a timeout watchdog and
+      # macOS ships no GNU timeout, so without this a single hung file
+      # blocks the job until the runner kills it — with no logs.
+      - name: Install GNU timeout (coreutils, timeout only)
+        if: runner.os == 'macOS'
+        run: |
+          brew install coreutils
+          mkdir -p "$RUNNER_TEMP/ci-timeout-bin"
+          ln -sf "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/ci-timeout-bin/timeout"
+          echo "$RUNNER_TEMP/ci-timeout-bin" >> "$GITHUB_PATH"
+
       # Issue #70: the installer/uninstaller round trip lives in
       # tests/test_installer.bats (same env overrides as the old inline
       # block) so it runs locally and on both OS lanes instead of as
