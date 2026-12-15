@@ -132,10 +132,9 @@ teardown_file() {
       || fail "'mdoctor ${cmd}' is not presented as read-only on the first screen"
   done
   # `fix all` may be omitted entirely; when listed it must carry its
-  # risk marker — never a bare peer of the read-only commands (it runs
-  # two [MED] targets on macOS).
+  # risk marker: the fix command's own [SAFE] badge (dry-run only, #295).
   if grep -q 'fix all' "$TEST_TMP/firstscreen-install.out"; then
-    grep 'fix all' "$TEST_TMP/firstscreen-install.out" | grep -q '\[MED\]' \
+    grep 'fix all' "$TEST_TMP/firstscreen-install.out" | grep -q '\[SAFE\]' \
       || fail "'fix all' is listed without a risk marker on the first screen"
   fi
 }

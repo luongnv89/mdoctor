@@ -720,7 +720,7 @@ _storage_scan_devcaches() {
     fi
   done
 
-  _storage_scan_static_caches
+  _storage_scan_static_caches "$(_storage_default_static_caches)"
 }
 
 # _storage_search_dirs — project roots that exist (node_modules/venv sweep).

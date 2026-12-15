@@ -52,7 +52,7 @@ fix_timemachine() {
 
   say "Verifying Time Machine backup integrity..."
   if run_cmd_args sudo tmutil verifychecksums / 2>/dev/null; then
-    status_ok "Time Machine repair check complete."
+    status_fix_completion "Time Machine verification" "Time Machine repair check complete."
     return 0
   else
     status_warn "Verification completed with errors (some are expected for in-use files)."

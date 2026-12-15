@@ -39,6 +39,16 @@ teardown_file() {
   fi
 }
 
+@test "dry-run fix dns reports a preview, not a completed flush" {
+  local out="$TMPHOME/fix-dns.out"
+  local rc=0
+  PATH="$ROOT_DIR/tests/helpers/bin-macos:$ROOT_DIR/tests/helpers/bin:$PATH" \
+    DRY_RUN=true HOME="$TMPHOME" ./mdoctor fix dns >"$out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { cat "$out"; fail "Expected fix dns exit 0 in dry-run, got $rc"; }
+  assert_contains "$out" "DNS flush preview complete (nothing was changed)."
+  assert_not_contains "$out" "DNS cache flushed."
+}
+
 @test "dry-run fix all executes nothing privileged and logs every intent" {
   DRY_RUN=true HOME="$TMPHOME" ./mdoctor fix all >"$TMPHOME/fix.out" 2>&1 || {
     local rc=$?

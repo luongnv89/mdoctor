@@ -50,7 +50,7 @@ fix_wifi() {
 
   echo
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "Wi-Fi fix complete. Connection should re-establish in a few seconds."
+    status_fix_completion "Wi-Fi fix" "Wi-Fi fix complete. Connection should re-establish in a few seconds."
     return 0
   else
     status_warn "Wi-Fi fix reported errors (see above)."

@@ -53,7 +53,7 @@ fix_dns() {
   fi
 
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "DNS cache flushed."
+    status_fix_completion "DNS flush" "DNS cache flushed."
     return 0
   else
     status_warn "DNS flush reported errors (see above)."

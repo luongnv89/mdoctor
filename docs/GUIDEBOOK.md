@@ -158,6 +158,8 @@ and `-m` may be given once; use `--interactive` to run several modules.
 
 ## Fix Cheat Sheet
 
+`mdoctor fix` is preview-only and `[SAFE]`: each command is printed with a `[DRY RUN]` prefix and never executed. The Risk column describes the underlying operations being previewed, not the `fix` command itself.
+
 | Target | What it does | Risk | Platform |
 |--------|--------------|------|----------|
 | `dns` | Flush DNS cache | LOW | Both |
@@ -173,11 +175,11 @@ and `-m` may be given once; use `--interactive` to run several modules.
 | `timemachine` | Verify Time Machine backups (may take a long time) | MED | macOS only |
 
 ```bash
-mdoctor fix dns          # Flush DNS cache (runs on both platforms)
-mdoctor fix apt          # Debian Linux only — repair APT packages
-mdoctor fix pacman       # Arch Linux only — repair pacman packages
-mdoctor fix wifi         # macOS only — renew DHCP, flush DNS, cycle Wi-Fi
-mdoctor fix all          # Run all applicable fixes for this platform
+mdoctor fix dns          # Preview flushing the DNS cache (runs on both platforms)
+mdoctor fix apt          # Debian Linux only — preview APT package repairs
+mdoctor fix pacman       # Arch Linux only — preview pacman package repairs
+mdoctor fix wifi         # macOS only — preview DHCP renewal, DNS flush and Wi-Fi cycle
+mdoctor fix all          # Preview all applicable fixes for this platform
 ```
 
 ---
@@ -232,7 +234,7 @@ mdoctor check --json               # Full audit as JSON
 mdoctor check -m disk --json       # Single module as JSON
 ```
 
-**Plain or styled output** — On a terminal every command draws boxes, tables and meters; piped or redirected output is plain text (`list` and `history` print one tab-separated record per line, status reads `[ok]`/`[warn]`/`[FAIL]`/`[info]`). `--no-color` (or `NO_COLOR=1`) drops color, `FORCE_COLOR=1` keeps the styled view when piped, `COLUMNS=N` sets its width, and `mdoctor clean --verbose` keeps the full log lines on a terminal.
+**Plain or styled output** — On a terminal every command draws boxes, tables and meters; piped or redirected output is plain text (`list` and `history` print one tab-separated record per line, status reads `[ok]`/`[warn]`/`[FAIL]`/`[info]`). `--no-color` (or `NO_COLOR=1`) drops color, `FORCE_COLOR=1` keeps the styled view when piped or under `TERM=dumb`, `COLUMNS=N` sets its width, and `mdoctor clean --verbose` keeps the full log lines on a terminal.
 
 **See what a command is doing** — `--debug` turns on structured debug
 diagnostics (accepted by `check`, `clean`, `fix`, `diagnose`, `update`);

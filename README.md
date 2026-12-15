@@ -60,7 +60,7 @@ recommended first command.
 | `mdoctor check` | `[SAFE]` | Run full system health audit (20 checks on macOS / 18 on Linux, read-only) |
 | `mdoctor check --json` | `[SAFE]` | JSON output for automation |
 | `mdoctor clean` | `[HIGH]` | Run system cleanup (dry-run by default, 11 on macOS / 10 on Linux) |
-| `mdoctor fix <target>` | `[MED]` | Preview common fixes (dry-run only, 9 on macOS / 2 on Linux) |
+| `mdoctor fix <target>` | `[SAFE]` | Preview common fixes (dry-run only, 9 on macOS / 2 on Linux) |
 | `mdoctor diagnose` | `[SAFE]` | Run active performance diagnosis (read-only — prints remedies, never runs them) |
 | `mdoctor info` | `[SAFE]` | Show system information summary |
 | `mdoctor list` | `[SAFE]` | List all modules with category & risk level |
@@ -78,7 +78,7 @@ command's heading and in `mdoctor <command> --help`):
 | Option | Accepted by | Description |
 |--------|-------------|-------------|
 | `--debug` | `check`, `clean`, `fix`, `diagnose`, `update` | Enable structured debug diagnostics — sets `MDOCTOR_DEBUG=true` for the run |
-| `-h`, `--help` | `check`, `clean`, `fix`, `diagnose`, `update` | Print that command's usage |
+| `-h`, `--help` | every command | Print that command's usage (`mdoctor help <command>` prints the same page) |
 | `--no-color` | every command | Disable colored output for this run (same as `NO_COLOR=1`) |
 
 #### Terminal output
@@ -92,7 +92,7 @@ width; `list` and `history` print one tab-separated record per line.
 | Variable | Effect |
 |----------|--------|
 | `NO_COLOR`, `MDOCTOR_NO_COLOR` | Any non-empty value drops every color; the layout stays (same as `--no-color`) |
-| `FORCE_COLOR=1` | Styled output even when piped (`NO_COLOR` still wins) |
+| `FORCE_COLOR=1` | Styled output even when piped or `TERM=dumb` (`NO_COLOR` still wins) |
 | `COLUMNS=N` | Layout width for styled output (default: the terminal width) |
 
 Outside a UTF-8 locale the boxes, meters and glyphs use ASCII.

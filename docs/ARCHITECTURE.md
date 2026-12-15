@@ -113,10 +113,12 @@ Predicates (`is_macos`, `is_linux`, `is_debian`, `is_arch`, `is_omarchy`) gate p
 `lib/ui.sh` decides once per process (`ui_init`, called from
 `mdoctor_term_init`) whether stdout is styled, the color tier, the glyph
 set (Unicode under a UTF-8 locale, else ASCII) and the width, and
-separately whether stderr is styled (for `ui_error`). `--json`,
-`TERM=dumb` and a non-tty without `FORCE_COLOR` give plain output;
+separately whether stderr is styled (for `ui_error`). `--json` gives
+plain output; so do `TERM=dumb` and a non-tty without `FORCE_COLOR`
+(`FORCE_COLOR` wins over `TERM=dumb`, but erase-to-eol stays off there).
 `NO_COLOR`/`MDOCTOR_NO_COLOR`/`--no-color` drop color but keep the
-layout. Commands read `UI_STYLED` and never test the terminal themselves.
+layout, and with `TERM=dumb` they keep the output plain even under
+`FORCE_COLOR`. Commands read `UI_STYLED` and never test the terminal themselves.
 
 - Plain output is the historical line report (tab-separated records for
   `list` and `history`), identical at any width.

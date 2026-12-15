@@ -138,15 +138,14 @@ teardown_file() {
 
 @test "-m/--module with no value errors cleanly for check and clean" {
   # Issue #105: under set -u a missing value crashed on
-  # "$2: unbound variable"; the guard must name the flag and list the
-  # platform-correct valid modules (registry-derived, like the
-  # unknown-module error).
+  # "$2: unbound variable"; the guard must name the flag and point at
+  # 'mdoctor list' like the unknown-module error (issue #295).
   local rc=0
   ./mdoctor check -m >"$TEST_TMP/check_m_missing.txt" 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'check -m'"
   assert_contains "$TEST_TMP/check_m_missing.txt" "-m/--module requires a module name"
-  assert_contains "$TEST_TMP/check_m_missing.txt" "Available check modules"
-  assert_contains "$TEST_TMP/check_m_missing.txt" "system"
+  assert_contains "$TEST_TMP/check_m_missing.txt" "Run 'mdoctor list' to see available modules."
+  assert_not_contains "$TEST_TMP/check_m_missing.txt" "Available check modules"
   assert_not_contains "$TEST_TMP/check_m_missing.txt" "unbound variable"
   assert_not_contains "$TEST_TMP/check_m_missing.txt" "line "
 
@@ -160,8 +159,8 @@ teardown_file() {
   ./mdoctor clean -m >"$TEST_TMP/clean_m_missing.txt" 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'clean -m'"
   assert_contains "$TEST_TMP/clean_m_missing.txt" "-m/--module requires a module name"
-  assert_contains "$TEST_TMP/clean_m_missing.txt" "Available modules"
-  assert_contains "$TEST_TMP/clean_m_missing.txt" "trash"
+  assert_contains "$TEST_TMP/clean_m_missing.txt" "Run 'mdoctor list' to see available modules."
+  assert_not_contains "$TEST_TMP/clean_m_missing.txt" "Available modules"
   assert_not_contains "$TEST_TMP/clean_m_missing.txt" "unbound variable"
   assert_not_contains "$TEST_TMP/clean_m_missing.txt" "line "
 
@@ -172,11 +171,154 @@ teardown_file() {
   assert_not_contains "$TEST_TMP/clean_module_missing.txt" "unbound variable"
 }
 
+# _assert_name_error OUT ERR WANT_ERROR WANT_HINT — an unknown or missing
+# module/target error: stdout empty, stderr exactly the error line and
+# the 'mdoctor list' hint (issue #295).
+_assert_name_error() {
+  [ ! -s "$1" ] || fail "stdout not empty: $(cat "$1")"
+  local want
+  want="$(printf 'Error: %s\n%s' "$3" "$4")"
+  [ "$(cat "$2")" = "$want" ] || fail "stderr: $(cat "$2") — want: $want"
+}
+
+@test "unknown or missing check/clean/fix names: one error line and a hint, all on stderr" {
+  local mod_hint="Run 'mdoctor list' to see available modules."
+  local tgt_hint="Run 'mdoctor list' to see available targets."
+  local name rc
+  for name in bogus_nope_xyz 'two words' '<b>"q"</b>' 'café'; do
+    rc=0
+    ./mdoctor check -m "$name" >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "check -m '$name' exited $rc, want 1"
+    _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown check module: $name" "$mod_hint"
+
+    rc=0
+    ./mdoctor check --json -m "$name" >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "check --json -m '$name' exited $rc, want 1"
+    _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown check module: $name" "$mod_hint"
+
+    rc=0
+    ./mdoctor clean -m "$name" >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "clean -m '$name' exited $rc, want 1"
+    _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown cleanup module: $name" "$mod_hint"
+
+    rc=0
+    ./mdoctor fix "$name" >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "fix '$name' exited $rc, want 1"
+    _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown fix target: $name" "$tgt_hint"
+  done
+
+  # A styled run (FORCE_COLOR) must not leak a version line or header box.
+  rc=0
+  FORCE_COLOR=1 ./mdoctor fix bogus_nope_xyz >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "styled fix bogus exited $rc, want 1"
+  [ ! -s "$TEST_TMP/ne.out" ] || fail "styled fix: stdout not empty"
+  FORCE_COLOR=1 ./mdoctor check -m bogus_nope_xyz >"$TEST_TMP/ne.out" 2>/dev/null || true
+  [ ! -s "$TEST_TMP/ne.out" ] || fail "styled check: stdout not empty"
+  FORCE_COLOR=1 ./mdoctor clean -m bogus_nope_xyz >"$TEST_TMP/ne.out" 2>/dev/null || true
+  [ ! -s "$TEST_TMP/ne.out" ] || fail "styled clean: stdout not empty"
+
+  # A missing name takes the same shape.
+  for cmd in check clean; do
+    rc=0
+    ./mdoctor "$cmd" -m >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+    [ "$rc" -eq 1 ] || fail "$cmd -m exited $rc, want 1"
+    _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "-m/--module requires a module name" "$mod_hint"
+  done
+  rc=0
+  ./mdoctor fix >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "bare fix exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "fix requires a target" "$tgt_hint"
+
+  # fix's unknown-option hint goes to stderr too.
+  rc=0
+  ./mdoctor fix --nosuchflag >"$TEST_TMP/ne.out" 2>"$TEST_TMP/ne.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix --nosuchflag exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/ne.out" "$TEST_TMP/ne.err" "Unknown option: --nosuchflag" "Run 'mdoctor fix --help' for available targets."
+}
+
+@test "fix rejects extra positional targets instead of overwriting the first" {
+  local rc=0
+  ./mdoctor fix dns apt >"$TEST_TMP/fix_extra.out" 2>"$TEST_TMP/fix_extra.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix dns apt exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/fix_extra.out" "$TEST_TMP/fix_extra.err" "Unknown argument: apt" "Usage: mdoctor fix [--debug] <target>"
+
+  rc=0
+  ./mdoctor fix bogus dns >"$TEST_TMP/fix_extra.out" 2>"$TEST_TMP/fix_extra.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix bogus dns exited $rc, want 1"
+  _assert_name_error "$TEST_TMP/fix_extra.out" "$TEST_TMP/fix_extra.err" "Unknown argument: dns" "Usage: mdoctor fix [--debug] <target>"
+}
+
+@test "simulated Debian lane rejects pacman as an unknown fix target with empty stdout" {
+  # The target allowlist comes from the platform-filtered registry: pacman
+  # is Arch-family only, so it must never dispatch on Debian (issue #295).
+  if [ "$(uname -s)" != "Linux" ]; then
+    skip "Linux-only os-release lane simulation"
+  fi
+  local t="$TEST_TMP/fix-debian-rejects-pacman"
+  mkdir -p "$t/home"
+  printf 'ID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu fixture"\n' >"$t/os-release"
+  local rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix pacman >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "Debian fix pacman exited $rc, want 1"
+  _assert_name_error "$t/out" "$t/err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+}
+
+@test "simulated Arch lane rejects apt as an unknown fix target with empty stdout" {
+  # apt is Debian-family only; the same registry gate rejects it on Arch.
+  if [ "$(uname -s)" != "Linux" ]; then
+    skip "Linux-only os-release lane simulation"
+  fi
+  local t="$TEST_TMP/fix-arch-rejects-apt"
+  mkdir -p "$t/home"
+  printf 'ID=arch\nPRETTY_NAME="Arch fixture"\n' >"$t/os-release"
+  local rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix apt >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "Arch fix apt exited $rc, want 1"
+  _assert_name_error "$t/out" "$t/err" "Unknown fix target: apt" "Run 'mdoctor list' to see available targets."
+}
+
+@test "simulated Debian derivative lane accepts apt and still rejects pacman" {
+  # ID_LIKE=debian derivatives (MX Linux, Devuan re-spins, ...) are inside
+  # the installer's supported Debian family, so the platform-filtered fix
+  # registry must offer apt there too (review finding on issue #295).
+  if [ "$(uname -s)" != "Linux" ]; then
+    skip "Linux-only os-release lane simulation"
+  fi
+  local t="$TEST_TMP/fix-debian-derivative-apt"
+  mkdir -p "$t/home"
+  printf 'ID=mx\nID_LIKE=debian\nPRETTY_NAME="MX Linux fixture"\n' >"$t/os-release"
+
+  local rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor list >"$t/list.out" 2>"$t/list.err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "derivative mdoctor list exited $rc, want 0: $(cat "$t/list.err")"
+  grep -q "^fix	apt	" "$t/list.out" || fail "apt fix target missing from derivative 'mdoctor list'"
+  if grep -q "^fix	pacman	" "$t/list.out"; then
+    fail "pacman fix target present in derivative 'mdoctor list'"
+  fi
+
+  rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix apt >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "derivative fix apt exited $rc, want 0: $(cat "$t/err")"
+  grep -q "APT" "$t/out" || fail "derivative fix apt did not dispatch the APT module: $(cat "$t/out")"
+  assert_not_contains "$t/err" "Unknown fix target: apt"
+
+  rc=0
+  HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
+    ./mdoctor fix pacman >"$t/pacman.out" 2>"$t/pacman.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "derivative fix pacman exited $rc, want 1"
+  _assert_name_error "$t/pacman.out" "$t/pacman.err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+}
+
 @test "history rejects global and unknown flags without an unbound-variable crash" {
   # Issue #233: a raw flag reached history_show as COUNT and
   # `(( total > count ))` evaluated it as a variable under set -u —
   # `mdoctor history --debug` died with "debug: unbound variable".
-  for flag in --debug -h --help --not-a-real-option; do
+  # -h/--help print the usage page since issue #295.
+  for flag in --debug --not-a-real-option; do
     local rc=0
     ./mdoctor history "$flag" >"$TEST_TMP/history_flag.txt" 2>&1 || rc=$?
     [ "$rc" -ne 0 ] || fail "Expected non-zero exit for 'history $flag'"
@@ -271,15 +413,41 @@ teardown_file() {
     assert_not_contains "$TEST_TMP/${cmd}_debug.txt" "unbound variable"
 
     rc=0
-    ./mdoctor "$cmd" -h >"$TEST_TMP/${cmd}_h.txt" 2>&1 || rc=$?
-    [ "$rc" -ne 0 ] || fail "Expected non-zero exit for '$cmd -h'"
-    assert_contains "$TEST_TMP/${cmd}_h.txt" "Unknown option"
-    assert_not_contains "$TEST_TMP/${cmd}_h.txt" "unbound variable"
+    ./mdoctor "$cmd" bogus_positional >"$TEST_TMP/${cmd}_pos.txt" 2>&1 || rc=$?
+    [ "$rc" -ne 0 ] || fail "Expected non-zero exit for '$cmd bogus_positional'"
+    assert_contains "$TEST_TMP/${cmd}_pos.txt" "Unknown option"
+    assert_not_contains "$TEST_TMP/${cmd}_pos.txt" "unbound variable"
+  done
+}
+
+@test "info, list, history, benchmark, version and help accept -h/--help (issue #295)" {
+  local cmd flag rc
+  for cmd in info list history benchmark version; do
+    for flag in -h --help; do
+      rc=0
+      ./mdoctor "$cmd" "$flag" >"$TEST_TMP/${cmd}_help.out" 2>"$TEST_TMP/${cmd}_help.err" || rc=$?
+      [ "$rc" -eq 0 ] || fail "'$cmd $flag' exited $rc, want 0"
+      grep -q "^Usage: mdoctor $cmd" "$TEST_TMP/${cmd}_help.out" || fail "'$cmd $flag' printed no usage line: $(cat "$TEST_TMP/${cmd}_help.out")"
+      assert_contains "$TEST_TMP/${cmd}_help.out" "-h, --help"
+      assert_contains "$TEST_TMP/${cmd}_help.out" "Example:"
+      [ ! -s "$TEST_TMP/${cmd}_help.err" ] || fail "'$cmd $flag' wrote to stderr: $(cat "$TEST_TMP/${cmd}_help.err")"
+    done
+  done
+  # benchmark --help must not run a single probe: its page is all it prints.
+  ./mdoctor benchmark --help >"$TEST_TMP/bench_help.out" 2>&1
+  assert_not_contains "$TEST_TMP/bench_help.out" "DNS resolution"
+  # help -h / --help print the full help, like 'help help'.
+  ./mdoctor help help >"$TEST_TMP/help_help_full.txt" 2>&1
+  for flag in -h --help; do
+    rc=0
+    ./mdoctor help "$flag" >"$TEST_TMP/help_flag.txt" 2>&1 || rc=$?
+    [ "$rc" -eq 0 ] || fail "'help $flag' exited $rc, want 0"
+    cmp -s "$TEST_TMP/help_flag.txt" "$TEST_TMP/help_help_full.txt" || fail "'help $flag' differs from 'help help'"
   done
 }
 
 @test "help <command> shows that command's --help page" {
-  for cmd in check clean fix diagnose update; do
+  for cmd in check clean fix diagnose update info benchmark history list version; do
     ./mdoctor "$cmd" --help >"$TEST_TMP/${cmd}_flag.txt" 2>&1
     ./mdoctor help "$cmd" >"$TEST_TMP/${cmd}_topic.txt" 2>&1 || fail "help $cmd exited non-zero"
     cmp -s "$TEST_TMP/${cmd}_flag.txt" "$TEST_TMP/${cmd}_topic.txt" || fail "help $cmd differs from $cmd --help"
@@ -288,20 +456,20 @@ teardown_file() {
   assert_contains "$TEST_TMP/help_help.txt" "Usage"
 }
 
-@test "apt is accepted on Debian Linux and listed in help and error text" {
+@test "apt is accepted on Debian Linux and listed in help and list" {
   source "$ROOT_DIR/lib/platform.sh"
   is_debian || skip "Debian-family module"
   ./mdoctor check --help >"$TEST_TMP/check_help_apt.txt" 2>&1
   assert_contains "$TEST_TMP/check_help_apt.txt" "apt"
-  ./mdoctor check -m diagnose_performance >"$TEST_TMP/check_unreg.txt" 2>&1 || true
-  assert_contains "$TEST_TMP/check_unreg.txt" "apt"
+  ./mdoctor list >"$TEST_TMP/list_apt.txt" 2>&1
+  grep -q "^check	apt	" "$TEST_TMP/list_apt.txt" || fail "apt check module not in 'mdoctor list'"
 }
 
-@test "pacman is accepted on Arch Linux and listed in help and error text" {
+@test "pacman is accepted on Arch Linux and listed in help and list" {
   source "$ROOT_DIR/lib/platform.sh"
   is_arch || skip "Arch-family module"
   ./mdoctor check --help >"$TEST_TMP/check_help_pacman.txt" 2>&1
   assert_contains "$TEST_TMP/check_help_pacman.txt" "pacman"
-  ./mdoctor check -m diagnose_performance >"$TEST_TMP/check_unreg_pacman.txt" 2>&1 || true
-  assert_contains "$TEST_TMP/check_unreg_pacman.txt" "pacman"
+  ./mdoctor list >"$TEST_TMP/list_pacman.txt" 2>&1
+  grep -q "^check	pacman	" "$TEST_TMP/list_pacman.txt" || fail "pacman check module not in 'mdoctor list'"
 }

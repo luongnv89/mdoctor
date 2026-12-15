@@ -25,7 +25,7 @@ fix_audio() {
 
   say "Restarting Core Audio daemon..."
   if run_cmd_args sudo killall coreaudiod 2>/dev/null; then
-    status_ok "Core Audio daemon restarted. Audio should resume shortly."
+    status_fix_completion "Core Audio restart" "Core Audio daemon restarted. Audio should resume shortly."
     say "If the issue persists, check System Settings > Sound for output device."
     return 0
   else

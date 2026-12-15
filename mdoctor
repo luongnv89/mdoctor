@@ -10,7 +10,7 @@
 # Commands (badge = what the command can change; see lib/registry.sh):
 #   check      [SAFE]  Run system health audit (read-only)
 #   clean      [HIGH]  Run system cleanup (dry-run by default)
-#   fix        [MED]   Apply common fixes
+#   fix        [SAFE]  Preview common fixes (dry-run only)
 #   diagnose   [SAFE]  Run active performance diagnosis with bottleneck detection
 #   info       [SAFE]  Show system information summary
 #   list       [SAFE]  List all modules with category & risk
@@ -413,13 +413,11 @@ cmd_check() {
     case "$1" in
       --module|-m)
         # Issue #105: guard the arity before consuming $2 — under `set -u`
-        # a missing value crashed on "$2: unbound variable". The list
-        # reuses the same registry-derived render the unknown-module
-        # error below prints.
+        # a missing value crashed on "$2: unbound variable". Issue #295:
+        # one error line plus the 'mdoctor list' hint, all on stderr.
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
-          register_all_modules
-          { echo "Available check modules:"; list_modules_by_category check; } >&2
+          echo "Run 'mdoctor list' to see available modules." >&2
           return 1
         fi
         module="$2"
@@ -441,14 +439,9 @@ cmd_check() {
     export JSON_ENABLED=true
   fi
 
-  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
-  export MDOCTOR_VERSION_FULL
-  if ! is_truthy "$json_flag" && ! is_truthy "$UI_STYLED"; then
-    echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
-  fi
-
   if [ -n "$module" ]; then
-    # Run a single check module — allowlisted before anything is sourced.
+    # Single check module — allowlisted before anything is sourced or
+    # printed, so a rejected name leaves stdout empty (issue #295).
     source "${MDOCTOR_DIR}/lib/metadata.sh"
     source "${MDOCTOR_DIR}/lib/registry.sh"
     register_all_modules
@@ -462,11 +455,19 @@ cmd_check() {
           fi
           ;;
       esac
-      # The list goes to stderr so stdout stays empty (clean for --json).
       error "Unknown check module: ${module}"
-      { echo "Available check modules:"; list_modules_by_category check; } >&2
+      echo "Run 'mdoctor list' to see available modules." >&2
       return 1
     fi
+  fi
+
+  MDOCTOR_VERSION_FULL="$(mdoctor_version_full)"
+  export MDOCTOR_VERSION_FULL
+  if ! is_truthy "$json_flag" && ! is_truthy "$UI_STYLED"; then
+    echo "${DIM}mdoctor v${MDOCTOR_VERSION_FULL}${RESET}"
+  fi
+
+  if [ -n "$module" ]; then
     local check_file="${MDOCTOR_DIR}/checks/${module}.sh"
     if [ ! -f "$check_file" ]; then
       error "Check module file missing: ${check_file}"
@@ -611,7 +612,7 @@ cmd_clean_check_module() {
       ;;
   esac
   error "Unknown cleanup module: $2"
-  registry_available_text cleanup "Available modules" >&2
+  echo "Run 'mdoctor list' to see available modules." >&2
   return 1
 }
 
@@ -646,11 +647,10 @@ cmd_clean() {
       --dry-run|-n) saw_dry_run=true; shift ;;
       --module|-m)
         # Issue #105: same arity guard as cmd_check — name the flag and
-        # reuse the unknown-module error's registry-derived list.
+        # point at 'mdoctor list' (issue #295), all on stderr.
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           error "-m/--module requires a module name"
-          register_all_modules
-          registry_available_text cleanup "Available modules" >&2
+          echo "Run 'mdoctor list' to see available modules." >&2
           return 1
         fi
         # Issue #288: a second -m used to silently replace the first.
@@ -667,13 +667,14 @@ cmd_clean() {
   cmd_clean_check_flags "$force" "$saw_dry_run" "$interactive" "$module" || return 1
   mdoctor_validate_days_env || return 2
 
-  version_line
   register_all_modules
   local cleanup_list
   cleanup_list="$(registry_names cleanup)"
+  # Validate before version_line: a rejected name leaves stdout empty (#295).
+  [ -z "$module" ] || cmd_clean_check_module "$cleanup_list" "$module" || return 1
+  version_line
 
   if [ -n "$module" ]; then
-    cmd_clean_check_module "$cleanup_list" "$module" || return 1
     # Issue #288: a declined confirmation (MDOCTOR_RC_CANCELLED) exits 0.
     run_single_cleanup_module "$cleanup_list" "$module" "$force" ||
       { local _rc=$?; is_truthy "${MDOCTOR_CLEAN_CANCELLED:-false}" || return "$_rc"; }
@@ -697,7 +698,7 @@ cmd_clean() {
 ########################################
 
 cmd_fix() {
-  local target=""
+  local target="" target_seen=false
 
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_fix "$@" || return 0
@@ -707,11 +708,17 @@ cmd_fix() {
     case "$1" in
       -*)
         error "Unknown option: $1"
-        echo "Run 'mdoctor fix --help' for available targets."
+        echo "Run 'mdoctor fix --help' for available targets." >&2
         return 1
         ;;
       *)
+        if is_truthy "$target_seen"; then
+          error "Unknown argument: $1"
+          echo "Usage: mdoctor fix [--debug] <target>" >&2
+          return 1
+        fi
         target="$1"
+        target_seen=true
         shift
         ;;
     esac
@@ -723,13 +730,14 @@ cmd_fix() {
   debug_log "cmd_fix target=${target:-<none>} debug=${MDOCTOR_DEBUG}"
 
   if [ -z "$target" ]; then
-    usage_fix
+    error "fix requires a target"
+    echo "Run 'mdoctor list' to see available targets." >&2
     return 1
   fi
 
   # Platform gate (Task 1.2): macOS-only fix targets refuse on Linux
-  # before any module code runs. Only the registry used by `fix all`
-  # was gated; the dispatch case below was not.
+  # before any module code runs. Keep this ahead of registry validation:
+  # a known macOS target is foreign-platform, not an unknown name.
   case "$target" in
     homebrew|permissions|spotlight|bluetooth|audio|wifi|timemachine|disk)
       if ! is_macos; then
@@ -739,12 +747,36 @@ cmd_fix() {
       ;;
   esac
 
+  # Unknown or foreign-family targets are rejected before the session log
+  # or the styled header starts, so stdout stays empty (issue #295). The
+  # valid names come from the platform-filtered registry; `all` is the
+  # explicit meta-target rather than a registered module.
+  register_all_modules
+  local fix_target_list fix_name valid_target=false
+  fix_target_list="$(registry_names fix)"
+  if [ "$target" = all ]; then
+    valid_target=true
+  else
+    for fix_name in $fix_target_list; do
+      if [ "$fix_name" = "$target" ]; then
+        valid_target=true
+        break
+      fi
+    done
+  fi
+  if ! is_truthy "$valid_target"; then
+    error "Unknown fix target: ${target}"
+    echo "Run 'mdoctor list' to see available targets." >&2
+    return 1
+  fi
+
   # Source fix modules
   local fix_file="${MDOCTOR_DIR}/fixes/${target}.sh"
 
-  # Task 4.4: fix is an explicit apply — DRY_RUN defaults to false here
-  # (DRY_RUN=true in the environment opts into a dry run, honored by
-  # run_cmd_args in every module). The operations log records the session.
+  # fix is preview-only: mdoctor_context_init exports DRY_RUN=true at
+  # startup, so the default below never applies and run_cmd_args in every
+  # module prints commands instead of running them (hence the [SAFE]
+  # badge). The operations log records the session.
   DRY_RUN="${DRY_RUN:-false}"
   export DRY_RUN
   op_session_start "fix:${target}"
@@ -807,7 +839,7 @@ cmd_fix() {
       ;;
     *)
       error "Unknown fix target: ${target}"
-      echo "Run 'mdoctor fix --help' for available targets."
+      echo "Run 'mdoctor list' to see available targets." >&2
       fix_rc=1
       ;;
   esac
@@ -848,7 +880,9 @@ fix_all_targets() {
 ########################################
 
 cmd_info() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_info; return 0; fi
   reject_extra_args "$@" || return 1
 
   # Facts first, then one renderer: the plain report (pipes, files) or
@@ -945,7 +979,8 @@ cmd_info() {
   else
     cpu_brand="Unknown"
   fi
-  _INFO_K+=("CPU:"); _INFO_V+=("${cpu_brand}")
+  # Brand plus the logical core count (issue #295): "Apple M2, 10 cores".
+  _INFO_K+=("CPU:"); _INFO_V+=("$(platform_cpu_label "$cpu_brand" "$(platform_cpu_cores)")")
 
   # Load
   local load
@@ -1128,7 +1163,9 @@ info_render_styled() {
 
 
 cmd_list() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_list; return 0; fi
   reject_extra_args "$@" || return 1
 
   source "${MDOCTOR_DIR}/lib/metadata.sh"
@@ -1196,14 +1233,15 @@ _list_rows() {
 ########################################
 
 cmd_history() {
-  # history accepts a single optional row COUNT; every flag — including
-  # the documented Global Options, which are scoped to the commands
+  # history accepts a single optional row COUNT and -h/--help; every
+  # other flag — including --debug, which is scoped to the commands
   # routed through parse_common_args — is a usage error here
   # (issue #233). A raw flag passed through to history_show used to be
   # evaluated as arithmetic under set -u ('--debug' crashed on
   # `debug: unbound variable`).
   local count=10
   local arg
+  if has_help_flag "$@"; then help_show usage_history; return 0; fi
   for arg in "$@"; do
     case "$arg" in
       -[0-9]*)
@@ -1246,7 +1284,9 @@ cmd_history() {
 ########################################
 
 cmd_benchmark() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295) before anything runs;
+  # any other arg is a usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_benchmark; return 0; fi
   reject_extra_args "$@" || return 1
 
   source "${MDOCTOR_DIR}/lib/common.sh"
@@ -1301,7 +1341,9 @@ cmd_diagnose() {
 ########################################
 
 cmd_version() {
-  # No options defined — any arg is a usage error (issue #233).
+  # -h/--help prints the usage page (issue #295); any other arg is a
+  # usage error (issue #233).
+  if has_help_flag "$@"; then help_show usage_version; return 0; fi
   reject_extra_args "$@" || return 1
 
   echo "mdoctor $(mdoctor_version_full)"
@@ -1603,11 +1645,13 @@ update_from_branch() {
 ########################################
 
 cmd_help() {
-  # `mdoctor help <command>` shows that command's --help page (git-style).
+  # `mdoctor help <command>` shows that command's --help page (git-style);
+  # `help help`, `help -h` and `help --help` print this full help.
   if [ "$#" -eq 1 ]; then
     case "$1" in
-      check|clean|fix|diagnose|update) "cmd_$1" --help; return ;;
-      help) shift ;;
+      check|clean|fix|diagnose|update|info|list|history|benchmark|version)
+        "cmd_$1" --help; return ;;
+      help|-h|--help) shift ;;
     esac
   fi
   # No options defined — any other arg is a usage error (issue #233).
@@ -1701,7 +1745,7 @@ _cmd_help_body() {
   echo "  MDOCTOR_ASSUME_YES=true          Skip the clean --force confirmation (same as clean --yes)"
   echo "  NO_COLOR                         Disable colored output (any non-empty value; same as --no-color)"
   echo "  MDOCTOR_NO_COLOR                 Same as NO_COLOR"
-  echo "  FORCE_COLOR=1                    Styled output even when piped (NO_COLOR still wins)"
+  echo "  FORCE_COLOR=1                    Styled output even when piped or TERM=dumb (NO_COLOR still wins)"
   echo "  COLUMNS=N                        Layout width for styled output (default: terminal width)"
   echo
   echo "${BOLD}Global Options:${RESET}"

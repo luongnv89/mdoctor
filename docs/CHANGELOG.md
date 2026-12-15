@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `info`, `list`, `history`, `benchmark` and `version` accept `-h`/`--help` (exit 0) and print a usage page, and `mdoctor help <command>` prints the same page for them (`mdoctor help history` used to fail with "Unknown option"). `help -h` and `help --help` print the full help. Every other flag, `--debug` included, is still rejected with "Unknown option" (#295)
+
 ### Changed
 - **Breaking:** `mdoctor clean` and `./cleanup.sh` reject `--dry-run` together with `--force` (either order) with "Use either --dry-run or --force, not both." and exit 1, and `mdoctor clean` rejects a repeated `-m`; both used to resolve last-wins, so `clean -n -f` deleted (#288)
 - Answering `n` (or Enter) at the `--force` confirmation prompt is a cancel: "Cancelled: nothing was deleted." and exit 0. No answer at all (EOF) still refuses with exit 1, now on its own line after the prompt. `clean -i --force` reports an all-declined run as "Interactive cleanup cancelled", never "finished with errors" (#288)
@@ -20,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "No modules selected. Cancelled." from `clean -i` goes to stderr with the menu (#288)
 - `mdoctor history` reads each entry with the `read` builtin instead of forking `cat` per entry: listing 104 entries takes ~0.1 s instead of ~0.7 s, and 1004 entries ~0.35 s instead of ~5 s; the output is unchanged (#293)
 - `mdoctor diagnose` on Linux no longer reports iowait alone as swap pressure: "Potential swap pressure" needs swap above 30%, or swap above 20% together with iowait above 20%, so a brief iowait spike at low swap (e.g. swap=13% iowait=21%) yields one "Disk I/O wait … elevated" finding and one recommendation instead of three. The duplicate "I/O contention detected" warning is gone (CPU+I/O contention still fails when load exceeds the core count), and with it the `MDOCTOR_DIAG_IO_ALONE` threshold (#294)
+- `mdoctor info` shows the logical core count on the CPU row, e.g. `Apple M2, 10 cores` (`1 core` singular; `Unknown, N cores` when the brand is unknown; the brand alone when no count is available). The count comes from `sysctl hw.logicalcpu` on macOS and `nproc`, `getconf _NPROCESSORS_ONLN` or `/proc/cpuinfo` on Linux (#295)
+- The `fix` command badge is `[SAFE] read-only` in `mdoctor help`, the bare-`mdoctor` table, the README and the installer's first screen (was `[MED] modifies`): `fix` only previews, printing its commands without running them. Per-target badges are unchanged (#295)
+- An unknown or missing module or target prints one error line and a hint, both on stderr, with exit 1 and nothing on stdout: `Error: Unknown check module: X` (or `Unknown cleanup module`, `-m/--module requires a module name`) then `Run 'mdoctor list' to see available modules.`; `fix` prints `Error: Unknown fix target: X` (or, with no target, `Error: fix requires a target`) then `Run 'mdoctor list' to see available targets.` The multi-line "Available check modules:" dump and the "Available modules: a, b" line are gone, and `fix`'s hints moved from stdout to stderr; a bare `mdoctor fix` no longer prints its usage page (`mdoctor fix --help` still does) (#295)
+- `FORCE_COLOR` now wins over `TERM=dumb` (or an unset `TERM`): a set `FORCE_COLOR` styles the output, without erase-to-eol on a dumb terminal. `NO_COLOR`, `MDOCTOR_NO_COLOR`, `--no-color` and `--json` still win over it, and `TERM=dumb` without `FORCE_COLOR` stays plain (#295)
 - `check -m updates` and `check -m apt` (and the full `check`) print a `... <what>` progress note on stderr before each slow probe (`softwareupdate -l`, `apt list --upgradable`, `apt-get -s upgrade`, `apt-mark showhold`, `dpkg --audit`, the APT cache size, `apt-get -s autoremove`) when no spinner runs, so piped or redirected output no longer goes silent for seconds. Never on stdout, and never under `--json` (#293)
 
 ## [4.0.0] - 2026-12-12

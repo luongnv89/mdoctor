@@ -52,7 +52,7 @@ fix_homebrew() {
 
   echo
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "Homebrew fixes complete."
+    status_fix_completion "Homebrew fix" "Homebrew fixes complete."
     return 0
   else
     status_warn "Homebrew fixes reported errors (see above)."

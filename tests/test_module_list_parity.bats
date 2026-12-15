@@ -2,11 +2,12 @@
 #
 # Regression test for issue #104 (Task 12.1):
 #   every module list the CLI prints — `check --help`, `clean --help` and
-#   both unknown-module error messages — is rendered from the
-#   platform-filtered registry, so each printed set equals
-#   `registry_names` on the running platform and never names the other
-#   platform's modules. The `clean --help` module list and the
-#   `clean -i` picker menu must contain the same set.
+#   `mdoctor list` — is rendered from the platform-filtered registry, so
+#   each printed set equals `registry_names` on the running platform and
+#   never names the other platform's modules. The `clean --help` module
+#   list and the `clean -i` picker menu must contain the same set.
+#   Unknown-module errors print no list since issue #295; they point at
+#   `mdoctor list` instead.
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -37,19 +38,10 @@ help_group_set() {
     | LC_ALL=C sort
 }
 
-# listed_rows_set FILE — module names from "    name  [RISK] desc" rows
-# (the list_modules_by_category render used by the check error path).
-listed_rows_set() {
-  sed -n 's/^    \([a-z_][a-z0-9_]*\)[[:space:]].*/\1/p' "$1" | LC_ALL=C sort
-}
-
-# available_line_set FILE — names from a single "Available modules: a, b"
-# line (the registry_available_text render used by the clean error path).
-available_line_set() {
-  sed -n 's/^Available modules: //p' "$1" \
-    | tr ',' '\n' \
-    | sed 's/^ *//; /^$/d' \
-    | LC_ALL=C sort
+# list_type_set FILE TYPE — names of TYPE from the plain `mdoctor list`
+# records ("type<TAB>name<TAB>risk<TAB>category<TAB>description").
+list_type_set() {
+  awk -F'\t' -v t="$2" '$1 == t { print $2 }' "$1" | LC_ALL=C sort
 }
 
 # menu_set FILE — names from "  [N] name   desc" picker rows (the
@@ -86,11 +78,10 @@ teardown_file() {
   }
 }
 
-@test "all four lists equal the platform-filtered registry" {
+@test "help and list module sets equal the platform-filtered registry" {
   HOME="$TMPHOME" ./mdoctor check --help >"$TMPHOME/check_help.txt" 2>&1
   HOME="$TMPHOME" ./mdoctor clean --help >"$TMPHOME/clean_help.txt" 2>&1
-  HOME="$TMPHOME" ./mdoctor check -m bogus_nope_xyz >"$TMPHOME/check_err.txt" 2>&1 || true
-  HOME="$TMPHOME" ./mdoctor clean -m bogus_nope_xyz >"$TMPHOME/clean_err.txt" 2>&1 || true
+  HOME="$TMPHOME" ./mdoctor list >"$TMPHOME/list.txt" 2>/dev/null
 
   local reg_check reg_clean
   reg_check="$(registry_set check)"
@@ -103,17 +94,18 @@ teardown_file() {
   [ "$got" = "$reg_check" ] || fail "check --help list diverged from registry"
   got="$(help_group_set "$TMPHOME/clean_help.txt")"
   [ "$got" = "$reg_clean" ] || fail "clean --help list diverged from registry"
-  got="$(listed_rows_set "$TMPHOME/check_err.txt")"
-  [ "$got" = "$reg_check" ] || fail "unknown-check-module error list diverged from registry"
-  got="$(available_line_set "$TMPHOME/clean_err.txt")"
-  [ "$got" = "$reg_clean" ] || fail "unknown-cleanup-module error list diverged from registry"
+  got="$(list_type_set "$TMPHOME/list.txt" check)"
+  [ "$got" = "$reg_check" ] || fail "mdoctor list check modules diverged from registry"
+  got="$(list_type_set "$TMPHOME/list.txt" cleanup)"
+  [ "$got" = "$reg_clean" ] || fail "mdoctor list cleanup modules diverged from registry"
 }
 
-@test "no foreign-platform module names in help or error output" {
+@test "no foreign-platform module names in help, list or error output" {
   {
     HOME="$TMPHOME" ./mdoctor help
     HOME="$TMPHOME" ./mdoctor check --help
     HOME="$TMPHOME" ./mdoctor clean --help
+    HOME="$TMPHOME" ./mdoctor list
     HOME="$TMPHOME" ./mdoctor check -m bogus_nope_xyz
     HOME="$TMPHOME" ./mdoctor clean -m bogus_nope_xyz
   } >"$TMPHOME/all_lists.txt" 2>&1 || true

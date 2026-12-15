@@ -11,11 +11,13 @@
 #   UI_GLYPHS  unicode|ascii   box/meter/status glyph set
 #   UI_WIDTH   cells (>= 20)   layout width; never affects plain output
 #
-# Stdout is plain for --json (MDOCTOR_UI_PLAIN / JSON_ENABLED), TERM=dumb,
-# or a non-tty without FORCE_COLOR. NO_COLOR, MDOCTOR_NO_COLOR and the
-# global --no-color flag (exported as MDOCTOR_NO_COLOR by mdoctor) force
-# tier off and win over FORCE_COLOR. Stderr gets its own decision
-# (UI_ERR_STYLED / UI_ERR_TIER) for ui_error.
+# Stdout is plain for --json (MDOCTOR_UI_PLAIN / JSON_ENABLED), and for
+# TERM=dumb or a non-tty unless FORCE_COLOR is set: a set FORCE_COLOR
+# styles output even when TERM is dumb or unset (issue #295). NO_COLOR,
+# MDOCTOR_NO_COLOR and the global --no-color flag (exported as
+# MDOCTOR_NO_COLOR by mdoctor) force tier off and win over FORCE_COLOR;
+# with TERM=dumb they also keep the output plain. Stderr gets its own
+# decision (UI_ERR_STYLED / UI_ERR_TIER) for ui_error.
 #
 # Width counting: Bash counts characters with ${#s} only under a UTF-8
 # locale (3.2 counts bytes under C), so the Unicode glyph set is chosen by
@@ -96,11 +98,18 @@ _ui_utf8() {
   return 1
 }
 
-# _ui_stream_styled FD — a terminal, or FORCE_COLOR; never TERM=dumb.
+# _ui_stream_styled FD — FORCE_COLOR, or a terminal that is not
+# TERM=dumb. FORCE_COLOR wins over TERM=dumb unless NO_COLOR (or
+# MDOCTOR_NO_COLOR / --no-color) is also set.
 _ui_stream_styled() {
+  if _ui_force_color; then
+    if [ "${TERM:-}" = "dumb" ] && _ui_no_color; then
+      return 1
+    fi
+    return 0
+  fi
   [ "${TERM:-}" = "dumb" ] && return 1
-  [ -t "$1" ] && return 0
-  _ui_force_color
+  [ -t "$1" ]
 }
 
 # ui_init — decide stdout and stderr modes once per process.

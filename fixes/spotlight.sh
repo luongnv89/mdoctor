@@ -35,7 +35,7 @@ fix_spotlight() {
   run_cmd_args sudo mdutil -a -i on 2>/dev/null || step_rc=$?
 
   if [ "$step_rc" -eq 0 ]; then
-    status_ok "Spotlight index rebuild initiated. This may take a while in the background."
+    status_fix_completion "Spotlight rebuild" "Spotlight index rebuild initiated. This may take a while in the background."
     return 0
   else
     status_warn "Spotlight rebuild reported errors (see above)."

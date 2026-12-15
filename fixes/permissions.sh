@@ -48,11 +48,11 @@ fix_permissions() {
     status_fail "Failed to reset Homebrew permissions."
     return 1
   fi
-  status_ok "Homebrew permissions reset."
+  status_fix_completion "Homebrew permissions" "Homebrew permissions reset."
 
   say "Resetting /usr/local permissions..."
   if run_cmd_args sudo chown -R "$(whoami)" /usr/local 2>/dev/null; then
-    status_ok "Permissions reset complete."
+    status_fix_completion "Permissions reset" "Permissions reset complete."
     return 0
   else
     status_fail "Failed to reset /usr/local permissions."

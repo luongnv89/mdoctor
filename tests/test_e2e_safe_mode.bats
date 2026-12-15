@@ -315,7 +315,7 @@ PYEOF
   out=$(_run_fail "bad-command" ./mdoctor badcommand) && assert_contains "$out" "Unknown command"
   out=$(_run_fail "bad-check-module" ./mdoctor check -m nonexistent) && assert_contains "$out" "Unknown check module"
   out=$(_run_fail "bad-clean-module" ./mdoctor clean -m nonexistent) && assert_contains "$out" "Unknown cleanup module"
-  out=$(_run_fail "fix-no-target" ./mdoctor fix) && assert_contains "$out" "Usage: mdoctor fix"
+  out=$(_run_fail "fix-no-target" ./mdoctor fix) && assert_contains "$out" "fix requires a target"
   out=$(_run_fail "bad-fix-target" ./mdoctor fix nonexistent) && assert_contains "$out" "Unknown fix target"
 }
 
