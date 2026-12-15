@@ -503,11 +503,13 @@ fi
 # validated binary-name charset allows a leading '-', which command(1)
 # would parse as its own option.
 _path_first_match() {
-  local name="$1" dir
-  local IFS=':'
-  for dir in $PATH; do
-    [ -n "$dir" ] || continue
-    if [ -f "$dir/$name" ] && [ -x "$dir/$name" ]; then
+  # Split on ':' by parameter expansion, never IFS (bash.lang.security
+  # .ifs-tampering): the trailing colon keeps the last entry inside the loop.
+  local name="$1" rest="${PATH}:" dir
+  while [ -n "$rest" ]; do
+    dir="${rest%%:*}"
+    rest="${rest#*:}"
+    if [ -n "$dir" ] && [ -f "$dir/$name" ] && [ -x "$dir/$name" ]; then
       printf '%s\n' "$dir/$name"
       return 0
     fi
