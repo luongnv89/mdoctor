@@ -336,9 +336,11 @@ install_fresh_clone() {
     tag="$(latest_release_tag "$REPO_URL")"
     [ -n "$tag" ] || fail "No release tags (vX.Y.Z) found at ${REPO_URL}."
     info "Channel stable: cloning release ${tag} from ${REPO_URL}..."
-    # -c advice.detachedHead=false: a tag checkout is detached HEAD; without
-    # this git prints its full advice block (#291).
-    git clone --depth 1 -c advice.detachedHead=false --branch "$tag" "$REPO_URL" "$INSTALL_DIR"
+    # advice.detachedHead=false: a tag checkout is detached HEAD; without
+    # this git prints its full advice block (#291). Passed as `git -c`
+    # (process-scoped): `git clone -c` would persist the setting in the
+    # new clone's config.
+    git -c advice.detachedHead=false clone --depth 1 --branch "$tag" "$REPO_URL" "$INSTALL_DIR"
     verify_release_tag "$INSTALL_DIR" "$tag" || {
       rm -rf -- "$INSTALL_DIR"
       fail "Release tag '${tag}' failed verification — removed '${INSTALL_DIR}'."
@@ -496,9 +498,32 @@ else
   sudo ln -s "${INSTALL_DIR}/mdoctor" "${BIN_LINK}"
 fi
 
+# _path_first_match NAME — print the first executable file named NAME in
+# PATH. PATH is scanned directly rather than via `command -v`: the
+# validated binary-name charset allows a leading '-', which command(1)
+# would parse as its own option.
+_path_first_match() {
+  local name="$1" dir
+  local IFS=':'
+  for dir in $PATH; do
+    [ -n "$dir" ] || continue
+    if [ -f "$dir/$name" ] && [ -x "$dir/$name" ]; then
+      printf '%s\n' "$dir/$name"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Verify — look up the configured binary name, not a hardcoded "mdoctor"
-# (#291: a custom-name install reported success on an unrelated mdoctor).
-if command -v "$BINARY_NAME" >/dev/null 2>&1; then
+# (#291: a custom-name install reported success on an unrelated mdoctor) —
+# and require the resolved command to BE the symlink just written: a
+# same-named executable earlier in PATH must not trigger the success
+# block, whose Get-started commands would run the wrong binary. `-ef`
+# (same device+inode) rather than a string compare, so a symlinked bin
+# dir or a differently-spelled PATH entry still matches.
+_resolved_bin="$(_path_first_match "$BINARY_NAME" 2>/dev/null || true)"
+if [ -n "$_resolved_bin" ] && [ "$_resolved_bin" -ef "$BIN_LINK" ]; then
   echo
   success "mdoctor installed successfully!"
   echo
@@ -512,6 +537,15 @@ if command -v "$BINARY_NAME" >/dev/null 2>&1; then
   echo "  ${BINARY_NAME} info       # Quick system overview (read-only)"
   echo "  ${BINARY_NAME} clean      # Preview cleanup (dry-run)"
   echo "  ${BINARY_NAME} fix all    # Preview common fixes [SAFE] (dry-run only)"
+  echo
+elif [ -n "$_resolved_bin" ]; then
+  echo
+  warn "${BINARY_NAME} was installed at ${BIN_LINK}, but a different '${BINARY_NAME}' shadows it on PATH:"
+  echo "  ${_resolved_bin}"
+  echo
+  echo "Running '${BINARY_NAME}' now would invoke that binary, not this install."
+  echo "Put '${BIN_DIR}' first in your PATH, or invoke the full path:"
+  echo "  ${BIN_LINK} help"
   echo
 else
   warn "${BINARY_NAME} was installed but '${BIN_DIR}' may not be in your PATH."

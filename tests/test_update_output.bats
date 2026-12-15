@@ -58,6 +58,21 @@ setup() {
     || fail "--channel=<name> was not parsed as the channel option"
 }
 
+@test "update accepts a valid channel in the equals form end-to-end" {
+  # Positive counterpart of the bogus-channel test: `--channel=main` must
+  # not merely parse, it must drive a real branch update. The default
+  # channel is stable, so reaching "Update complete" on the branch channel
+  # proves the equals-form value actually won.
+  echo "# eq-positive" >>"$TEST_TMP/remote/README.md"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "eq-positive bump"
+  HOME="$TEST_TMP/home" "$TEST_TMP/install/mdoctor" update --channel=main >"$TEST_TMP/eqpos.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/eqpos.out"; fail "update --channel=main failed"; }
+  assert_contains "$TEST_TMP/eqpos.out" "Update complete:"
+  [ "$(git -C "$TEST_TMP/install" rev-parse HEAD)" = "$(git -C "$TEST_TMP/remote" rev-parse main)" ] \
+    || fail "update --channel=main did not advance HEAD to remote main"
+}
+
 @test "main-channel update prints a concise summary with no raw git noise" {
   echo "# bump" >>"$TEST_TMP/remote/README.md"
   git -C "$TEST_TMP/remote" add -A
@@ -67,7 +82,7 @@ setup() {
   assert_contains "$TEST_TMP/upd-main.out" "Update complete:"
   assert_contains "$TEST_TMP/upd-main.out" "Current version:"
   ! grep -q "Fast-forward" "$TEST_TMP/upd-main.out" || fail "raw Fast-forward line leaked"
-  ! grep -q "files changed" "$TEST_TMP/upd-main.out" || fail "diffstat summary leaked"
+  ! grep -qE "files? changed" "$TEST_TMP/upd-main.out" || fail "diffstat summary leaked"
   ! grep -q "create mode" "$TEST_TMP/upd-main.out" || fail "create-mode lines leaked"
   ! grep -qE "^From .*/\.git|FETCH_HEAD" "$TEST_TMP/upd-main.out" || fail "raw fetch line leaked"
 }
@@ -87,13 +102,19 @@ setup() {
 @test "stable install suppresses git's detached-HEAD advice block" {
   git -C "$TEST_TMP/remote" tag -a v9.9.9 -m "rel" 2>/dev/null || true
   mkdir -p "$TEST_TMP/st/bin"
+  # --channel stable pinned explicitly: the default channel is stable, but
+  # an ambient MDOCTOR_CHANNEL=main must not be able to flip this test.
   MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-st" \
     MDOCTOR_BIN_DIR="$TEST_TMP/st/bin" HOME="$TEST_TMP/home" \
-    ./install.sh >"$TEST_TMP/st.out" 2>&1 \
+    ./install.sh --channel stable >"$TEST_TMP/st.out" 2>&1 \
     || { tail -n 20 "$TEST_TMP/st.out"; fail "stable install failed"; }
   [ -d "$TEST_TMP/install-st/.git" ] || fail "stable install did not produce a git checkout"
   ! grep -qi "detached HEAD" "$TEST_TMP/st.out" \
     || fail "git detached-HEAD advice leaked into the stable install output"
+  # The advice suppression must be process-scoped (`git -c ... clone`):
+  # `git clone -c` would write the setting into the clone's own config.
+  [ -z "$(git -C "$TEST_TMP/install-st" config --get advice.detachedHead 2>/dev/null || true)" ] \
+    || fail "advice.detachedHead=false persisted in the install clone's config"
 }
 
 @test "stable update ends with the same completion block as main (Current version, no diffstat)" {
@@ -101,19 +122,19 @@ setup() {
   mkdir -p "$TEST_TMP/st2/bin"
   MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-st2" \
     MDOCTOR_BIN_DIR="$TEST_TMP/st2/bin" HOME="$TEST_TMP/home" \
-    ./install.sh >"$TEST_TMP/st2-install.out" 2>&1 \
+    ./install.sh --channel stable >"$TEST_TMP/st2-install.out" 2>&1 \
     || { tail -n 20 "$TEST_TMP/st2-install.out"; fail "stable install (parity) failed"; }
   # Advance the remote with a new commit and a newer annotated tag.
   echo "# rel2" >>"$TEST_TMP/remote/README.md"
   git -C "$TEST_TMP/remote" add -A
   git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "rel2"
   git -C "$TEST_TMP/remote" tag -a v9.9.10 -m "rel2"
-  HOME="$TEST_TMP/home" "$TEST_TMP/install-st2/mdoctor" update >"$TEST_TMP/upd-stable.out" 2>&1 \
+  HOME="$TEST_TMP/home" "$TEST_TMP/install-st2/mdoctor" update --channel stable >"$TEST_TMP/upd-stable.out" 2>&1 \
     || { tail -n 20 "$TEST_TMP/upd-stable.out"; fail "stable update failed"; }
   assert_contains "$TEST_TMP/upd-stable.out" "Update complete:"
   assert_contains "$TEST_TMP/upd-stable.out" "Current version:"
   ! grep -q "Fast-forward" "$TEST_TMP/upd-stable.out" || fail "stable update leaked Fast-forward output"
-  ! grep -q "files changed" "$TEST_TMP/upd-stable.out" || fail "stable update leaked a diffstat"
+  ! grep -qE "files? changed" "$TEST_TMP/upd-stable.out" || fail "stable update leaked a diffstat"
 }
 
 # --- FETCH_HEAD resolution when the refspec does not cover the branch ---
@@ -145,7 +166,7 @@ setup() {
   [ "$(git -C "$TEST_TMP/install-fh" rev-parse HEAD)" = "$(git -C "$TEST_TMP/remote" rev-parse main)" ] \
     || fail "HEAD did not advance to the fetched remote main"
   ! grep -q "Fast-forward" "$TEST_TMP/fh.out" || fail "raw Fast-forward line leaked"
-  ! grep -q "files changed" "$TEST_TMP/fh.out" || fail "diffstat summary leaked"
+  ! grep -qE "files? changed" "$TEST_TMP/fh.out" || fail "diffstat summary leaked"
 }
 
 @test "main-channel update resolves FETCH_HEAD for a branch named with the not-for-merge substring" {
@@ -169,5 +190,5 @@ setup() {
   [ "$(git -C "$TEST_TMP/install-nfm" rev-parse HEAD)" = "$(git -C "$TEST_TMP/remote" rev-parse main-not-for-merge)" ] \
     || fail "HEAD did not advance to the fetched not-for-merge-named branch"
   ! grep -q "Fast-forward" "$TEST_TMP/nfm.out" || fail "raw Fast-forward line leaked"
-  ! grep -q "files changed" "$TEST_TMP/nfm.out" || fail "diffstat summary leaked"
+  ! grep -qE "files? changed" "$TEST_TMP/nfm.out" || fail "diffstat summary leaked"
 }

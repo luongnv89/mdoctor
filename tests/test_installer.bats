@@ -172,6 +172,50 @@ _install_roundtrip() {
     || fail "--channel=<name> was not parsed as the channel option"
 }
 
+@test "install.sh accepts a valid channel in the equals form end-to-end" {
+  # Positive counterpart of the bogus-channel test. MDOCTOR_CHANNEL=stable
+  # deliberately contradicts the flag: the output can only say
+  # "Channel main" when the equals-form value actually won over the env.
+  local bin_dir="$TEST_TMP/eqpos/bin"
+  mkdir -p "$bin_dir"
+  MDOCTOR_CHANNEL=stable \
+  MDOCTOR_REPO_URL="$ROOT_DIR" \
+  MDOCTOR_INSTALL_DIR="$TEST_TMP/eqpos/install" \
+  MDOCTOR_BIN_DIR="$bin_dir" \
+  MDOCTOR_BINARY_NAME="mdoctor" \
+  HOME="$TEST_TMP/home" \
+    ./install.sh --channel=main >"$TEST_TMP/eqpos-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/eqpos-install.out"; fail "install.sh --channel=main failed"; }
+  assert_contains "$TEST_TMP/eqpos-install.out" "Channel main"
+  [ -d "$TEST_TMP/eqpos/install/.git" ] || fail "equals-form install did not produce a git checkout"
+}
+
+@test "post-install verify warns instead of printing success when the binary name is shadowed on PATH" {
+  # A same-named executable earlier in PATH than the installer's bin dir:
+  # the name resolves, but not to the just-installed symlink. Printing the
+  # success/Get-started block here would teach commands that run the wrong
+  # binary.
+  local stem="shadow"
+  local bin_dir="$TEST_TMP/${stem}/bin"
+  local shadow_dir="$TEST_TMP/${stem}/shadowbin"
+  mkdir -p "$bin_dir" "$shadow_dir"
+  printf '#!/usr/bin/env bash\necho shadowed\n' >"$shadow_dir/ut-shadow"
+  chmod +x "$shadow_dir/ut-shadow"
+  MDOCTOR_REPO_URL="$ROOT_DIR" \
+  MDOCTOR_INSTALL_DIR="$TEST_TMP/${stem}/install" \
+  MDOCTOR_BIN_DIR="$bin_dir" \
+  MDOCTOR_BINARY_NAME="ut-shadow" \
+  HOME="$TEST_TMP/home" \
+  PATH="${shadow_dir}:${bin_dir}:${PATH}" \
+    ./install.sh >"$TEST_TMP/${stem}-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/${stem}-install.out"; fail "install.sh failed (shadow)"; }
+  assert_contains "$TEST_TMP/${stem}-install.out" "shadows it on PATH"
+  ! grep -q "installed successfully" "$TEST_TMP/${stem}-install.out" \
+    || fail "success was printed although the binary name is shadowed"
+  ! grep -q "Get started" "$TEST_TMP/${stem}-install.out" \
+    || fail "Get-started instructions were printed for a shadowed binary name"
+}
+
 @test "install.sh --help documents MDOCTOR_ASSUME_YES and the MDOCTOR_BIN_DIR rules" {
   bash ./install.sh --help >"$TEST_TMP/help.out" 2>&1
   assert_contains "$TEST_TMP/help.out" "MDOCTOR_ASSUME_YES"
