@@ -1840,10 +1840,29 @@ _cmd_orient_body() {
 
 main() {
   # --no-color is global (handled at startup): drop every occurrence so no
-  # command parser — reject_extra_args included — ever sees it.
-  local _args=() _a
+  # command parser — reject_extra_args included — ever sees it. A --debug
+  # BEFORE the subcommand is equally global (issue #292, fix-7): consume
+  # it here and enable MDOCTOR_DEBUG, as --no-color enables MDOCTOR_NO_COLOR.
+  # A --debug after the subcommand stays in the args for parse_common_args
+  # (or reject_extra_args, which keeps it a usage error for flag-less
+  # commands like history — issue #233).
+  local _args=() _a _pre=1
   for _a in "$@"; do
-    [ "$_a" = "--no-color" ] || _args+=("$_a")
+    case "$_a" in
+      --no-color) ;;
+      --debug)
+        if [ "$_pre" -eq 1 ]; then
+          MDOCTOR_DEBUG=true
+          export MDOCTOR_DEBUG
+        else
+          _args+=("$_a")
+        fi
+        ;;
+      *)
+        _pre=0
+        _args+=("$_a")
+        ;;
+    esac
   done
   set -- ${_args[@]+"${_args[@]}"}
 
