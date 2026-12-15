@@ -181,7 +181,13 @@ teardown_file() {
 @test "quiet system prints 'none found' lines under the empty diagnose sections (#292 diagnose-bench-5)" {
   run_diagnose_fixed healthy >"$TEST_TMP/diag_quiet292.txt" 2>&1
   assert_contains "$TEST_TMP/diag_quiet292.txt" "No swap thrashing detected."
-  assert_contains "$TEST_TMP/diag_quiet292.txt" "No correlated bottlenecks."
+  if [ "$(uname -s)" = "Darwin" ]; then
+    # macOS exposes no iowait, so the cross-check section carries the skip
+    # line as its "none found" line instead of the Linux-only verdict.
+    assert_contains "$TEST_TMP/diag_quiet292.txt" "Skipping CPU+I/O contention check"
+  else
+    assert_contains "$TEST_TMP/diag_quiet292.txt" "No correlated bottlenecks."
+  fi
 }
 
 @test "diagnose --debug emits one structured [DEBUG] record per probe (#292 diagnose-bench-6)" {

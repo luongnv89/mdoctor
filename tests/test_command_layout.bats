@@ -294,7 +294,9 @@ _fits() {
   out="$(FORCE_COLOR=1 COLUMNS=80 "$ROOT_DIR/mdoctor" list 2>/dev/null | _strip)"
   printf '%s\n' "$out" | grep -qF "1 module · all read-only" \
     || fail "diagnose footer not pluralised to '1 module': $out"
-  if printf '%s\n' "$out" | grep -q "1 modules"; then
+  # Boundary-safe: a bare "1 modules" substring also matches "11 modules"
+  # (macOS has 11 cleanup modules), so anchor the digit to a non-digit.
+  if printf '%s\n' "$out" | grep -qE '(^|[^0-9])1 modules'; then
     fail "footer still says '1 modules': $out"
   fi
   printf '%s\n' "$out" | grep -qF "run one: mdoctor check -m <name>" || fail "check hint missing: $out"
