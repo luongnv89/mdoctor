@@ -274,7 +274,11 @@ run_benchmark() {
   if is_truthy "${UI_STYLED:-false}"; then
     ui_border diagnose
     ui_box_top "mdoctor benchmark"
-    ui_box_text "" 0 "disk${UI_G_SEP}network${UI_G_SEP}CPU${UI_G_SEP}read-only (a scratch file is removed after)"
+    # The header wording must agree with the command's [LOW] badge in
+    # help/registry: the disk probe writes a scratch file (removed
+    # after), so "modifies" is the honest class (issue #292,
+    # diagnose-bench-14).
+    ui_box_text "" 0 "disk${UI_G_SEP}network${UI_G_SEP}CPU${UI_G_SEP}modifies: writes a ${MDOCTOR_BENCH_DISK_MB} MB scratch file, removed after"
     ui_box_bottom
   else
     echo "${BOLD}${BLUE}== System Benchmark ==${RESET}"
@@ -478,35 +482,37 @@ run_benchmark() {
   echo "  ├──────────────────────┼──────────────────┤"
   # Per-row numeric check: a partial refusal (write reported, read
   # skipped — or the reverse) renders each side correctly, and an awk
-  # "N/A" no longer prints as "N/A MB/s".
+  # "N/A" no longer prints as "N/A MB/s". The unit is part of the
+  # padded value cell (issue #292, diagnose-bench-12): every row uses
+  # the same %-16s cell, so the right border lines up at any value.
   case "$w_speed" in
     ''|*[!0-9.]*)
       printf "  │ %-20s │ %-16s │\n" "Disk Write (${MDOCTOR_BENCH_DISK_MB}MB)" "$w_speed" ;;
     *)
-      printf "  │ %-20s │ %13s MB/s │\n" "Disk Write (${MDOCTOR_BENCH_DISK_MB}MB)" "$w_speed" ;;
+      printf "  │ %-20s │ %-16s │\n" "Disk Write (${MDOCTOR_BENCH_DISK_MB}MB)" "${w_speed} MB/s" ;;
   esac
   case "$r_speed" in
     ''|*[!0-9.]*)
       printf "  │ %-20s │ %-16s │\n" "Disk Read (${MDOCTOR_BENCH_DISK_MB}MB)" "$r_speed" ;;
     *)
-      printf "  │ %-20s │ %13s MB/s │\n" "Disk Read (${MDOCTOR_BENCH_DISK_MB}MB)" "$r_speed" ;;
+      printf "  │ %-20s │ %-16s │\n" "Disk Read (${MDOCTOR_BENCH_DISK_MB}MB)" "${r_speed} MB/s" ;;
   esac
   case "$dns_ms" in
     ''|*[!0-9]*)
       printf "  │ %-20s │ %-16s │\n" "DNS Resolution" "$dns_ms" ;;
     *)
-      printf "  │ %-20s │ %15s ms │\n" "DNS Resolution" "$dns_ms" ;;
+      printf "  │ %-20s │ %-16s │\n" "DNS Resolution" "${dns_ms} ms" ;;
   esac
   case "$dl_result" in
     ''|*[!0-9.]*)
       printf "  │ %-20s │ %-16s │\n" "HTTPS fetch" "$dl_result" ;;
     *)
-      printf "  │ %-20s │ %16ss │\n" "HTTPS fetch" "$dl_result" ;;
+      printf "  │ %-20s │ %-16s │\n" "HTTPS fetch" "${dl_result}s" ;;
   esac
   if [ "$c_elapsed" = "skipped" ]; then
     printf "  │ %-20s │ %-16s │\n" "CPU gzip (10MB)" "$c_elapsed"
   else
-    printf "  │ %-20s │ %16ss │\n" "CPU gzip (10MB)" "$c_elapsed"
+    printf "  │ %-20s │ %-16s │\n" "CPU gzip (10MB)" "${c_elapsed}s"
   fi
   echo "  └──────────────────────┴──────────────────┘"
   echo
