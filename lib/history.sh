@@ -218,7 +218,7 @@ history_show() {
     start=$((total - count))
   fi
 
-  local prev_score=-1 shown=0 scores=() g_up="" g_down="" g_same=""
+  local prev_score=-1 shown=0 skipped=0 scores=() g_up="" g_down="" g_same=""
   _UI_TROWS=()
   if is_truthy "$styled"; then
     g_up="${UI_C_LOW}${UI_G_UP}${UI_C_RESET}"
@@ -233,6 +233,7 @@ history_show() {
     # would jump back to the loop condition and retry the same entry
     # forever (Task 4.7).
     if ! _history_read "$file"; then
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
@@ -269,16 +270,19 @@ history_show() {
     # entry is rejected with a message, never evaluated.
     if ! _history_is_uint "$score"; then
       echo "warning: skipping history entry with invalid score in ${file}" >&2
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
     if ! _history_is_uint "$warnings"; then
       echo "warning: skipping history entry with invalid warnings in ${file}" >&2
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
     if ! _history_is_uint "$failures"; then
       echo "warning: skipping history entry with invalid failures in ${file}" >&2
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
@@ -320,8 +324,13 @@ history_show() {
     _UI_THINT="mdoctor history | cat"
     ui_border check
     local unit="runs"
-    [ "$total" -eq 1 ] && unit="run"
-    ui_table "health history" "${shown} of ${total} ${unit}"
+    [ "$shown" -eq 1 ] && unit="run"
+    # Issue #292 (history-7): the footer counts only readable entries;
+    # skipped (corrupt/unreadable) entries are reported separately, so
+    # "6 of 9 runs" after 3 skip warnings becomes "6 of 6 runs (3 skipped)".
+    local footer="${shown} of $(( total - skipped )) ${unit}"
+    [ "$skipped" -gt 0 ] && footer="${footer} (${skipped} skipped)"
+    ui_table "health history" "$footer"
     if [ "$shown" -gt 1 ]; then
       ui_spark ${scores[@]+"${scores[@]}"}
       [ -n "$_UI_M" ] && ui_emit "  ${UI_C_DIM}trend${UI_C_RESET}  ${_UI_M}"
