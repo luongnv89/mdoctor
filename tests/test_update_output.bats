@@ -147,3 +147,27 @@ setup() {
   ! grep -q "Fast-forward" "$TEST_TMP/fh.out" || fail "raw Fast-forward line leaked"
   ! grep -q "files changed" "$TEST_TMP/fh.out" || fail "diffstat summary leaked"
 }
+
+@test "main-channel update resolves FETCH_HEAD for a branch named with the not-for-merge substring" {
+  # `not-for-merge` is a structural FIELD of FETCH_HEAD, not a substring:
+  # a branch whose name merely contains it must still resolve as the
+  # for-merge entry instead of being skipped as if nothing was fetched.
+  mkdir -p "$TEST_TMP/nfm/bin"
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-nfm" \
+    MDOCTOR_BIN_DIR="$TEST_TMP/nfm/bin" HOME="$TEST_TMP/home" \
+    ./install.sh --channel main >"$TEST_TMP/nfm-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/nfm-install.out"; fail "main install (not-for-merge) failed"; }
+  git -C "$TEST_TMP/remote" checkout -q -b main-not-for-merge
+  echo "# not-for-merge branch" >>"$TEST_TMP/remote/README.md"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "not-for-merge bump"
+  git -C "$TEST_TMP/remote" checkout -q main
+  MDOCTOR_UPDATE_BRANCH="main-not-for-merge" HOME="$TEST_TMP/home" \
+    "$TEST_TMP/install-nfm/mdoctor" update --channel main >"$TEST_TMP/nfm.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/nfm.out"; fail "update failed for a branch named with the not-for-merge substring"; }
+  assert_contains "$TEST_TMP/nfm.out" "Update complete:"
+  [ "$(git -C "$TEST_TMP/install-nfm" rev-parse HEAD)" = "$(git -C "$TEST_TMP/remote" rev-parse main-not-for-merge)" ] \
+    || fail "HEAD did not advance to the fetched not-for-merge-named branch"
+  ! grep -q "Fast-forward" "$TEST_TMP/nfm.out" || fail "raw Fast-forward line leaked"
+  ! grep -q "files changed" "$TEST_TMP/nfm.out" || fail "diffstat summary leaked"
+}

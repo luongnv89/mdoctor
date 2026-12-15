@@ -1616,8 +1616,12 @@ update_fetch_head_sha() {
   esac
   [ -f "$fh_file" ] || return 1
   # Lines are `<oid>\t\t<desc>` for merge and `<oid>\tnot-for-merge\t<desc>`
-  # otherwise; awk's whitespace splitting makes $1 the oid either way.
-  awk '!/not-for-merge/ && NF {print $1; exit}' "$fh_file"
+  # otherwise; awk's whitespace splitting makes $1 the oid either way and
+  # puts the structural marker in $2 (`branch`/`tag` for merge entries —
+  # the empty second tab field collapses — literal `not-for-merge` for the
+  # rest). Test that field, never the whole line: a branch or remote path
+  # merely containing the substring must not hide its own merge entry.
+  awk 'NF && $2 != "not-for-merge" {print $1; exit}' "$fh_file"
 }
 
 update_from_branch() {
