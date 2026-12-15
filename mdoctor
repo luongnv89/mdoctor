@@ -1185,13 +1185,24 @@ cmd_list() {
   # Piped/plain: one tab-separated record per module, no header —
   #   type  name  risk  category  description
   # Styled: one table per module type (lib/ui.sh ui_table).
-  local type title count note
+  local type title count note unit hint
   for type in check cleanup diagnose fix; do
     case "$type" in
       check)    title="check modules";    count="$_REG_COUNT_CHECK";    note="all read-only" ;;
       cleanup)  title="cleanup modules";  count="$_REG_COUNT_CLEANUP";  note="dry-run by default" ;;
       diagnose) title="diagnose modules"; count="$_REG_COUNT_DIAGNOSE"; note="all read-only" ;;
       *)        title="fix targets";      count="$_REG_COUNT_FIX";      note="preview only (dry-run)" ;;
+    esac
+    # Issue #292 (cli-basics-8): pluralise the footer unit on the shown
+    # count ("1 module", not "1 modules") and hint at the flag that runs
+    # one entry of THIS table, not always check -m.
+    unit="${title#* }"
+    [ "$count" -eq 1 ] && unit="${unit%s}"
+    case "$type" in
+      check)    hint="run one: mdoctor check -m <name>" ;;
+      cleanup)  hint="run one: mdoctor clean -m <name>" ;;
+      diagnose) hint="run it: mdoctor diagnose" ;;
+      *)        hint="run one: mdoctor fix <target>" ;;
     esac
     _list_rows "$type"
     if is_truthy "$UI_STYLED"; then
@@ -1200,14 +1211,19 @@ cmd_list() {
       _UI_TA=(l l l l)
       _UI_THINT="mdoctor list | cat"
       ui_border check
-      ui_table "$title" "${count} ${title#* }${UI_G_SEP}${note}"
+      ui_table "$title" "${count} ${unit}${UI_G_SEP}${note}"
+      local _l
+      ui_wrap "$UI_WIDTH" "$hint"
+      for _l in "${_UI_WRAP[@]}"; do
+        ui_emit "${UI_C_DIM}${_l}${UI_C_RESET}"
+      done
     else
       ui_table ""
     fi
   done
   if is_truthy "$UI_STYLED"; then
     local _l
-    ui_wrap "$UI_WIDTH" "${MDOCTOR_OS_NAME}${UI_G_SEP}run one: mdoctor check -m <name>"
+    ui_wrap "$UI_WIDTH" "${MDOCTOR_OS_NAME}"
     for _l in "${_UI_WRAP[@]}"; do
       ui_emit "${UI_C_DIM}${_l}${UI_C_RESET}"
     done
