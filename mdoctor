@@ -738,10 +738,19 @@ cmd_fix() {
   # Platform gate (Task 1.2): macOS-only fix targets refuse on Linux
   # before any module code runs. Keep this ahead of registry validation:
   # a known macOS target is foreign-platform, not an unknown name.
+  # pacman is the Arch-family mirror of that gate (issue #292, fix-3): on
+  # Debian it used to fall through to the generic unknown-target error,
+  # hiding the real reason — name the platform family like the macOS case.
   case "$target" in
     homebrew|permissions|spotlight|bluetooth|audio|wifi|timemachine|disk)
       if ! is_macos; then
         error "Fix target '${target}' is macOS-only (running on $(platform_name))."
+        return 1
+      fi
+      ;;
+    pacman)
+      if ! is_arch; then
+        error "Fix target 'pacman' is Arch-only (running on $(platform_name))."
         return 1
       fi
       ;;
