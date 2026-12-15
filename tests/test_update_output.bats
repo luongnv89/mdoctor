@@ -113,7 +113,10 @@ setup() {
     || fail "git detached-HEAD advice leaked into the stable install output"
   # The advice suppression must be process-scoped (`git -c ... clone`):
   # `git clone -c` would write the setting into the clone's own config.
-  [ -z "$(git -C "$TEST_TMP/install-st" config --get advice.detachedHead 2>/dev/null || true)" ] \
+  # --local: the assertion means the clone's own config file — a merged
+  # read would also see the runner's global/system gitconfig, which is
+  # environment outside this test's control.
+  [ -z "$(git -C "$TEST_TMP/install-st" config --local --get advice.detachedHead 2>/dev/null || true)" ] \
     || fail "advice.detachedHead=false persisted in the install clone's config"
 }
 
