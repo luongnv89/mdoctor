@@ -50,3 +50,15 @@ export ROOT_DIR
   [ "$help_clean" -eq "$list_cleanup" ]
   [ "$clean_help" -eq "$list_cleanup" ]
 }
+
+@test "clean --help names apt autoremove only where the apt module exists (#288)" {
+  source "$ROOT_DIR/lib/platform.sh"
+  help_file="$BATS_TEST_TMPDIR/clean_help.txt"
+  ./mdoctor clean --help >"$help_file" 2>&1
+  if is_debian; then
+    assert_contains "$help_file" "apt also autoremoves unused packages"
+  else
+    ! grep -qw apt "$help_file" || fail "apt named in clean --help on non-Debian"
+    assert_contains "$help_file" "module descriptions: mdoctor list"
+  fi
+}

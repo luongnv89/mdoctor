@@ -162,7 +162,9 @@ dev_caches_preview_node_modules() {
       n=$((n + 1))
     done < <("${find_cmd[@]}" "$d" -maxdepth 5 -type d -name "node_modules" -prune -mtime "+${DAYS_OLD_NODE_MODULES}" -print0 2>/dev/null)
   done < <(cleanup_scope_get_search_dirs)
-  printf '  - %s (~%s)\n' "Stale node_modules (>${DAYS_OLD_NODE_MODULES}d): ${n} dirs" "$(human_readable_kb "$DEV_CACHES_NM_PREVIEW_KB")"
+  local nm_unit="dirs"
+  [ "$n" -eq 1 ] && nm_unit="dir"
+  printf '  - %s (~%s)\n' "Stale node_modules (>${DAYS_OLD_NODE_MODULES}d): ${n} ${nm_unit}" "$(human_readable_kb "$DEV_CACHES_NM_PREVIEW_KB")"
 }
 
 clean_dev_caches() {
