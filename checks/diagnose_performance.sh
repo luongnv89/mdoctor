@@ -51,6 +51,18 @@ add_diagnosis_action() {
   esac
 }
 
+# _diag_probe FN — run one diagnose probe and, under --debug, emit one
+# structured record per probe on stderr: probe name, input source, wall
+# duration and exit status (issue #292, diagnose-bench-6 — the docs
+# promise "structured debug diagnostics", not a single debug=true
+# line). debug_log gates on MDOCTOR_DEBUG, so normal output is unchanged.
+_diag_probe() {
+  local fn="$1" _t0=$SECONDS _rc=0
+  "$fn" || _rc=$?
+  debug_log "probe=${fn} source=lib/perf_probes.sh duration_s=$((SECONDS - _t0)) rc=${_rc}"
+  return "$_rc"
+}
+
 get_linux_iowait_pct() {
   # An explicit DIAG_LINUX_IOWAIT_PCT is a fixed test input and always
   # wins. Live samples are cached in _DIAG_IOWAIT_CACHED (a separate
@@ -133,6 +145,8 @@ check_load_average() {
   else
     ratio_pct=0
   fi
+
+  debug_log "probe=check_load_average sampled=load1=${load1},cores=${cores} threshold=${threshold} ratio_pct=${ratio_pct}"
 
   if (( load_int > threshold * MDOCTOR_DIAG_LOAD_OVER_MULT )); then
     status_fail "Load average (${load1}) is >2x core count (${cores}) [${ratio_pct}% ratio]"
@@ -767,6 +781,8 @@ check_swap_thrashing() {
     fi
   fi
 
+  debug_log "probe=check_swap_thrashing sampled=${detail} thrash_swap=${MDOCTOR_DIAG_THRASH_SWAP} thrash_io=${MDOCTOR_DIAG_THRASH_IO} verdict=${verdict:-none}"
+
   case "$verdict" in
     fail)
       status_fail "SWAP THRASHING DETECTED: ${detail}"
@@ -775,6 +791,11 @@ check_swap_thrashing() {
     warn)
       status_warn "Potential swap pressure: ${detail}"
       add_diagnosis_action "warning" "System approaching swap thrashing conditions. Monitor memory usage and consider freeing RAM."
+      ;;
+    *)
+      # A quiet system still gets a line under the heading, like the
+      # "No zombie processes." line (issue #292, diagnose-bench-5).
+      status_ok "No swap thrashing detected."
       ;;
   esac
 }
@@ -788,13 +809,17 @@ check_cpu_io_contention() {
 
   if is_macos; then
     # macOS does not expose Linux-style CPU iowait; skip this correlation
-    # rather than using unrelated memory counters as a disk I/O proxy.
+    # rather than using unrelated memory counters as a disk I/O proxy —
+    # but say so, so the section is never an empty heading (issue #292,
+    # diagnose-bench-5).
+    status_info "Skipping CPU+I/O contention check: macOS does not expose iowait."
     return 0
   else
     # Sampling: lib/perf_probes.sh (DIAG_LOADAVG / DIAG_CORES fixed
     # inputs are applied inside the probe, like every other consumer).
     local probe_load
     if ! probe_load=$(perf_probe_load 2>/dev/null); then
+      status_info "Skipping CPU+I/O contention check: load probe unavailable."
       return 0
     fi
     read -r load1 cores _ <<< "$probe_load"
@@ -803,8 +828,10 @@ check_cpu_io_contention() {
     fi
   fi
 
-  [ -z "$load1" ] && return 0
-  [ -z "$cores" ] && return 0
+  if [ -z "$load1" ] || [ -z "$cores" ]; then
+    status_info "Skipping CPU+I/O contention check: load probe unavailable."
+    return 0
+  fi
 
   local load_int threshold
   # trunc(load1*100) via string decimal shift — same as the retired
@@ -816,10 +843,16 @@ check_cpu_io_contention() {
   load_int=$((10#${_li}${_lf:0:2}))
   threshold=$((cores * 100))
 
+  debug_log "probe=check_cpu_io_contention sampled=load=${load1},cores=${cores},iowait=${iowait_pct}% threshold=${threshold}"
+
   # High load + high iowait = CPU waiting on I/O
   if (( load_int > threshold && iowait_pct > MDOCTOR_DIAG_LOAD_IO )); then
     status_fail "CPU+I/O contention: load=${load1} (${cores} cores), iowait=${iowait_pct}%"
     add_diagnosis_action "critical" "System is CPU-bound AND I/O-bound. The bottleneck is likely disk performance. Consider SSD upgrade or reducing I/O workload."
+  else
+    # A quiet system still gets a line under the heading (issue #292,
+    # diagnose-bench-5).
+    status_ok "No correlated bottlenecks."
   fi
 }
 
@@ -933,39 +966,39 @@ check_diagnose_performance() {
 
   # ── CPU Diagnostics ──
   section_title "CPU Diagnostics"
-  check_load_average
-  check_top_cpu_consumers
+  _diag_probe check_load_average
+  _diag_probe check_top_cpu_consumers
   if is_linux; then
-    check_cpu_user_sys
+    _diag_probe check_cpu_user_sys
   fi
 
   # ── Memory Diagnostics ──
   section_title "Memory Diagnostics"
-  check_memory_usage
-  check_memory_pressure
-  check_swap_usage
+  _diag_probe check_memory_usage
+  _diag_probe check_memory_pressure
+  _diag_probe check_swap_usage
 
   # ── Disk I/O Diagnostics ──
   section_title "Disk I/O Diagnostics"
-  check_disk_iowait
-  check_disk_hotspots
+  _diag_probe check_disk_iowait
+  _diag_probe check_disk_hotspots
 
   # ── Swap Thrashing Detection ──
   section_title "Swap Thrashing Detection"
-  check_swap_thrashing
+  _diag_probe check_swap_thrashing
 
   # ── Zombie Process Detection ──
   section_title "Zombie Process Detection"
-  check_zombie_processes
+  _diag_probe check_zombie_processes
 
   # ── System Configuration ──
   section_title "System Configuration"
-  check_fd_limits
-  check_open_connections
+  _diag_probe check_fd_limits
+  _diag_probe check_open_connections
 
   # ── Cross-Check Correlation ──
   section_title "Cross-Check Correlation"
-  check_cpu_io_contention
+  _diag_probe check_cpu_io_contention
 
   # ── Summary ──
   if is_truthy "${UI_STYLED:-false}"; then

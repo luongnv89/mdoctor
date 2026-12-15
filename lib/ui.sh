@@ -754,8 +754,10 @@ ui_table() {
     done
     return 0
   fi
-  # Column widths (visible cells).
-  local colw=()
+  # Column widths (visible cells). colw0 keeps the untruncated widths:
+  # a column shrunk to wrap (wrapj) must be restored if the table ends
+  # up stacked instead.
+  local colw=() colw0=()
   for (( j = 0; j < nc; j++ )); do
     ui_len "${_UI_TH[$j]}"
     colw[$j]=$_UI_LEN
@@ -767,6 +769,7 @@ ui_table() {
       [ "$_UI_LEN" -gt "${colw[$j]}" ] && colw[$j]=$_UI_LEN
     done
   done
+  for (( j = 0; j < nc; j++ )); do colw0[$j]=${colw[$j]}; done
   ui_box_inner
   local inner="$_UI_LEN"
   local show=() hidden=()
@@ -785,9 +788,32 @@ ui_table() {
   }
   _ui_table_total
   local fits=false
+  # wrapj — index of a column shrunk to wrap its cells instead of being
+  # hidden (issue #292, cli-basics-7): at 80 columns the list tables keep
+  # the description column, wrapped onto continuation lines, instead of
+  # dropping it and leaving an empty-looking box.
+  local wrapj=-1
   if [ "$UI_WIDTH" -ge 30 ] && [ "$_UI_LEN" -le "$inner" ]; then
     fits=true
   elif [ "$UI_WIDTH" -ge 60 ]; then
+    if [ "$_UI_LEN" -gt "$inner" ]; then
+      local j=$(( nc - 1 )) others=0 c=0 jj
+      if [ "${show[$j]}" -eq 1 ]; then
+        for (( jj = 0; jj < nc; jj++ )); do
+          if [ "$jj" -ne "$j" ] && [ "${show[$jj]}" -eq 1 ]; then
+            others=$(( others + colw[jj] ))
+            c=$((c + 1))
+          fi
+        done
+        [ "$c" -gt 0 ] && others=$(( others + 2 * c ))
+        local avail=$(( inner - others ))
+        if [ "$avail" -ge 20 ] && [ "$avail" -lt "${colw[$j]}" ]; then
+          colw[$j]=$avail
+          wrapj=$j
+          fits=true
+        fi
+      fi
+    fi
     local maxp=1 p
     for p in "${_UI_TP[@]}"; do [ "$p" -gt "$maxp" ] && maxp="$p"; done
     while [ "$maxp" -gt 1 ] && ! is_truthy "$fits"; do
@@ -805,8 +831,9 @@ ui_table() {
       maxp=$((maxp - 1))
     done
     if ! is_truthy "$fits"; then
-      for (( j = 0; j < nc; j++ )); do show[$j]=1; done
+      for (( j = 0; j < nc; j++ )); do show[$j]=1; colw[$j]=${colw0[$j]}; done
       hidden=()
+      wrapj=-1
     fi
   fi
   ui_box_top "$title"
@@ -819,22 +846,43 @@ ui_table() {
     fi
     local sep
     ui_rep " " "$gap"; sep="$_UI_R"
-    local line="" first=true
-    for (( j = 0; j < nc; j++ )); do
-      [ "${show[$j]}" -eq 1 ] || continue
-      ui_pad "${_UI_TH[$j]}" "${colw[$j]}" "${_UI_TA[$j]:-l}"
-      if is_truthy "$first"; then line="$_UI_P"; first=false; else line="${line}${sep}${_UI_P}"; fi
-    done
-    ui_box_line "${UI_C_TITLE}${line}${UI_C_RESET}"
-    for (( k = 0; k < nr; k++ )); do
-      _ui_row_cells "${_UI_TROWS[$k]}"
-      line="" first=true
-      for (( j = 0; j < nc; j++ )); do
-        [ "${show[$j]}" -eq 1 ] || continue
-        ui_pad "${_UI_CELLS[$j]:-}" "${colw[$j]}" "${_UI_TA[$j]:-l}"
-        if is_truthy "$first"; then line="$_UI_P"; first=false; else line="${line}${sep}${_UI_P}"; fi
+    # Header is logical row -1: one physical line per wrapped cell of
+    # the wrapj column, other cells on the first physical line only.
+    local hdr="" j
+    for (( j = 0; j < nc; j++ )); do hdr="${hdr}${UI_US}${_UI_TH[$j]}"; done
+    hdr="${hdr#"$UI_US"}"
+    local line="" first=true l wn wlines=()
+    for (( k = -1; k < nr; k++ )); do
+      if [ "$k" -lt 0 ]; then
+        _ui_row_cells "$hdr"
+      else
+        _ui_row_cells "${_UI_TROWS[$k]}"
+      fi
+      wn=1
+      if [ "$wrapj" -ge 0 ]; then
+        ui_wrap "${colw[$wrapj]}" "${_UI_CELLS[$wrapj]:-}"
+        wlines=("${_UI_WRAP[@]}")
+        wn=${#_UI_WRAP[@]}
+      fi
+      for (( l = 0; l < wn; l++ )); do
+        line="" first=true
+        for (( j = 0; j < nc; j++ )); do
+          [ "${show[$j]}" -eq 1 ] || continue
+          local cell=""
+          if [ "$j" -eq "$wrapj" ]; then
+            cell="${wlines[$l]:-}"
+          elif [ "$l" -eq 0 ]; then
+            cell="${_UI_CELLS[$j]:-}"
+          fi
+          ui_pad "$cell" "${colw[$j]}" "${_UI_TA[$j]:-l}"
+          if is_truthy "$first"; then line="$_UI_P"; first=false; else line="${line}${sep}${_UI_P}"; fi
+        done
+        if [ "$k" -lt 0 ]; then
+          ui_box_line "${UI_C_TITLE}${line}${UI_C_RESET}"
+        else
+          ui_box_line "$line"
+        fi
       done
-      ui_box_line "$line"
     done
     ui_box_bottom "$footer"
     if [ "${#hidden[@]}" -gt 0 ]; then

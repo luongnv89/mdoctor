@@ -177,3 +177,29 @@ teardown_file() {
   grep -qE '^[0-9]+\. \[(critical|warning)\]' "$TEST_TMP/diagnose_numbered.clean.txt" \
     || fail "Expected numbered [critical]/[warning] recommendations in diagnose output"
 }
+
+@test "quiet system prints 'none found' lines under the empty diagnose sections (#292 diagnose-bench-5)" {
+  run_diagnose_fixed healthy >"$TEST_TMP/diag_quiet292.txt" 2>&1
+  assert_contains "$TEST_TMP/diag_quiet292.txt" "No swap thrashing detected."
+  if [ "$(uname -s)" = "Darwin" ]; then
+    # macOS exposes no iowait, so the cross-check section carries the skip
+    # line as its "none found" line instead of the Linux-only verdict.
+    assert_contains "$TEST_TMP/diag_quiet292.txt" "Skipping CPU+I/O contention check"
+  else
+    assert_contains "$TEST_TMP/diag_quiet292.txt" "No correlated bottlenecks."
+  fi
+}
+
+@test "diagnose --debug emits one structured [DEBUG] record per probe (#292 diagnose-bench-6)" {
+  run_diagnose_fixed healthy --debug >"$TEST_TMP/diag_dbg292.out" 2>"$TEST_TMP/diag_dbg292.err"
+  local n
+  n="$(grep -cE '^\[[0-9-]+ [0-9:]+\] \[DEBUG\] probe=[a-z_]+ source=lib/perf_probes\.sh duration_s=[0-9]+ rc=[0-9]+$' "$TEST_TMP/diag_dbg292.err")"
+  [ "$n" -ge 10 ] || fail "expected >=10 per-probe [DEBUG] records, got $n: $(cat "$TEST_TMP/diag_dbg292.err")"
+  grep -qE '\[DEBUG\] probe=[a-z_]+ sampled=.*threshold=' "$TEST_TMP/diag_dbg292.err" \
+    || fail "no sampled/threshold probe record: $(cat "$TEST_TMP/diag_dbg292.err")"
+  # Without --debug no debug records are emitted at all.
+  run_diagnose_fixed healthy >/dev/null 2>"$TEST_TMP/diag_nodbg292.err"
+  if grep -q "DEBUG" "$TEST_TMP/diag_nodbg292.err"; then
+    fail "debug records without --debug: $(cat "$TEST_TMP/diag_nodbg292.err")"
+  fi
+}

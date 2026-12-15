@@ -248,9 +248,10 @@ _assert_name_error() {
   _assert_name_error "$TEST_TMP/fix_extra.out" "$TEST_TMP/fix_extra.err" "Unknown argument: dns" "Usage: mdoctor fix [--debug] <target>"
 }
 
-@test "simulated Debian lane rejects pacman as an unknown fix target with empty stdout" {
-  # The target allowlist comes from the platform-filtered registry: pacman
-  # is Arch-family only, so it must never dispatch on Debian (issue #295).
+@test "simulated Debian lane rejects pacman as Arch-only with empty stdout" {
+  # pacman is Arch-family only (issue #295 registry filter, issue #292
+  # fix-3 platform gate): on Debian the gate names the platform family
+  # instead of the generic unknown-target error, exit 1, empty stdout.
   if [ "$(uname -s)" != "Linux" ]; then
     skip "Linux-only os-release lane simulation"
   fi
@@ -261,7 +262,9 @@ _assert_name_error() {
   HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
     ./mdoctor fix pacman >"$t/out" 2>"$t/err" || rc=$?
   [ "$rc" -eq 1 ] || fail "Debian fix pacman exited $rc, want 1"
-  _assert_name_error "$t/out" "$t/err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+  [ ! -s "$t/out" ] || fail "stdout not empty: $(cat "$t/out")"
+  [ "$(cat "$t/err")" = "Error: Fix target 'pacman' is Arch-only (running on Ubuntu fixture)." ] \
+    || fail "stderr: $(cat "$t/err")"
 }
 
 @test "simulated Arch lane rejects apt as an unknown fix target with empty stdout" {
@@ -310,7 +313,11 @@ _assert_name_error() {
   HOME="$t/home" OPLOG_ENABLED=false MDOCTOR_OS_RELEASE="$t/os-release" \
     ./mdoctor fix pacman >"$t/pacman.out" 2>"$t/pacman.err" || rc=$?
   [ "$rc" -eq 1 ] || fail "derivative fix pacman exited $rc, want 1"
-  _assert_name_error "$t/pacman.out" "$t/pacman.err" "Unknown fix target: pacman" "Run 'mdoctor list' to see available targets."
+  [ ! -s "$t/pacman.out" ] || fail "stdout not empty: $(cat "$t/pacman.out")"
+  # Issue #292 fix-3: the gate names the platform family (MX Linux is
+  # Debian-family, not Arch), replacing the old unknown-target wording.
+  [ "$(cat "$t/pacman.err")" = "Error: Fix target 'pacman' is Arch-only (running on MX Linux fixture)." ] \
+    || fail "stderr: $(cat "$t/pacman.err")"
 }
 
 @test "history rejects global and unknown flags without an unbound-variable crash" {
@@ -472,4 +479,50 @@ _assert_name_error() {
   assert_contains "$TEST_TMP/check_help_pacman.txt" "pacman"
   ./mdoctor list >"$TEST_TMP/list_pacman.txt" 2>&1
   grep -q "^check	pacman	" "$TEST_TMP/list_pacman.txt" || fail "pacman check module not in 'mdoctor list'"
+}
+
+# _u292 ARGS... — a usage error: exit 1, stdout empty, error + hint on
+# stderr (issue #292, cli-basics-11).
+_u292() {
+  local rc=0
+  ./mdoctor "$@" >"$TEST_TMP/u292.out" 2>"$TEST_TMP/u292.err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "'mdoctor $*' exited $rc, want 1"
+  [ ! -s "$TEST_TMP/u292.out" ] || fail "'mdoctor $*' printed to stdout: $(cat "$TEST_TMP/u292.out")"
+  grep -q "^Error: " "$TEST_TMP/u292.err" || fail "'mdoctor $*' stderr lacks the error: $(cat "$TEST_TMP/u292.err")"
+  grep -qE "^(Run 'mdoctor|Usage: mdoctor)" "$TEST_TMP/u292.err" \
+    || fail "'mdoctor $*' stderr lacks the usage hint: $(cat "$TEST_TMP/u292.err")"
+}
+
+@test "usage errors: error and usage hint both on stderr, stdout empty (#292 cli-basics-11)" {
+  _u292 bogus
+  _u292 check --bogus
+  _u292 clean --bogus
+  _u292 diagnose --bogus
+  _u292 update --bogus
+  _u292 fix --bogus
+  _u292 fix nosuch
+  _u292 version extra
+  _u292 list extra
+  _u292 info extra
+  _u292 benchmark extra
+  _u292 help bogus
+  _u292 history --bogus
+  _u292 history 5 3
+}
+
+@test "global --debug before the subcommand is accepted like --no-color (#292 fix-7)" {
+  mkdir -p "$TEST_TMP/home292"
+  local rc=0
+  HOME="$TEST_TMP/home292" OPLOG_ENABLED=false \
+    ./mdoctor --debug fix dns >"$TEST_TMP/dbgfix.out" 2>"$TEST_TMP/dbgfix.err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "'mdoctor --debug fix dns' exited $rc: $(cat "$TEST_TMP/dbgfix.err")"
+  assert_not_contains "$TEST_TMP/dbgfix.err" "Unknown command"
+  grep -q "\[DEBUG\]" "$TEST_TMP/dbgfix.err" \
+    || fail "no [DEBUG] record for the global --debug run: $(cat "$TEST_TMP/dbgfix.err")"
+  rc=0
+  ./mdoctor --debug version >"$TEST_TMP/dbgver.out" 2>/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || fail "'mdoctor --debug version' exited $rc"
+  grep -q "^mdoctor " "$TEST_TMP/dbgver.out" || fail "version output missing: $(cat "$TEST_TMP/dbgver.out")"
+  # A --debug AFTER the subcommand stays command-scoped: history still
+  # rejects it as an unknown option (issue #233, pinned above).
 }

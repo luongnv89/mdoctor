@@ -21,3 +21,20 @@ REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
     return 1
   fi
 }
+
+@test "pacman fix target is gated on is_arch like the macOS-only targets (#292 fix-3)" {
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/lib/platform.sh"
+  if is_arch; then
+    skip "Arch-family host — the gate passes here by design"
+  fi
+  local t rc=0
+  t="$(mktemp -d "$BATS_TEST_TMPDIR/pacman-gate.XXXXXX")"
+  mkdir -p "$t/home"
+  HOME="$t/home" OPLOG_ENABLED=false "$REPO_ROOT/mdoctor" fix pacman >"$t/out" 2>"$t/err" || rc=$?
+  [ "$rc" -eq 1 ] || fail "fix pacman off-Arch exited $rc, want 1"
+  [ ! -s "$t/out" ] || fail "stdout not empty: $(cat "$t/out")"
+  grep -q "Fix target 'pacman' is Arch-only (running on " "$t/err" \
+    || fail "stderr lacks the Arch-only gate message: $(cat "$t/err")"
+  rm -rf "$t"
+}

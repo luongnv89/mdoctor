@@ -218,21 +218,28 @@ history_show() {
     start=$((total - count))
   fi
 
-  local prev_score=-1 shown=0 scores=() g_up="" g_down="" g_same=""
+  local prev_score=-1 shown=0 skipped=0 scores=() g_up="" g_down="" g_same=""
   _UI_TROWS=()
   if is_truthy "$styled"; then
     g_up="${UI_C_LOW}${UI_G_UP}${UI_C_RESET}"
     g_down="${UI_C_HIGH}${UI_G_DOWN}${UI_C_RESET}"
     g_same="${UI_C_DIM}${UI_G_SAME}${UI_C_RESET}"
   fi
-  local i=$start
+  # Issue #292 (history-8): `skipped` is tallied over ALL history files,
+  # not just the displayed window [start, total), so the footer's
+  # denominator and "(N skipped)" stay correct under a count limit.
+  # The loop therefore starts at 0 and builds rows only for the window.
+  local i=0
   while (( i < total )); do
     local file="${files[$i]}"
+    local in_window=0
+    if (( i >= start )); then in_window=1; fi
     local line
     # An unreadable file must still advance the index: `|| continue`
     # would jump back to the loop condition and retry the same entry
     # forever (Task 4.7).
     if ! _history_read "$file"; then
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
@@ -268,48 +275,64 @@ history_show() {
     # numeric field before any arithmetic or format use. A non-conforming
     # entry is rejected with a message, never evaluated.
     if ! _history_is_uint "$score"; then
-      echo "warning: skipping history entry with invalid score in ${file}" >&2
+      # Skip warnings stay scoped to the displayed window; the count
+      # itself covers every file (issue #292, history-8).
+      if (( in_window )); then
+        echo "warning: skipping history entry with invalid score in ${file}" >&2
+      fi
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
     if ! _history_is_uint "$warnings"; then
-      echo "warning: skipping history entry with invalid warnings in ${file}" >&2
+      if (( in_window )); then
+        echo "warning: skipping history entry with invalid warnings in ${file}" >&2
+      fi
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
     if ! _history_is_uint "$failures"; then
-      echo "warning: skipping history entry with invalid failures in ${file}" >&2
+      if (( in_window )); then
+        echo "warning: skipping history entry with invalid failures in ${file}" >&2
+      fi
+      skipped=$((skipped + 1))
       i=$((i + 1))
       continue
     fi
     score=$((10#$score))
-    # Trend against the previous shown entry
-    local trend="-" trend_s=""
-    if (( prev_score >= 0 )); then
-      if (( score > prev_score )); then
-        trend="up" trend_s="${g_up} +$((score - prev_score))"
-      elif (( score < prev_score )); then
-        trend="down" trend_s="${g_down} -$((prev_score - score))"
-      else
-        trend="same" trend_s="$g_same"
+    # Only window entries become rows: trend, sanitising and the shown
+    # counter advance inside [start, total); entries before the window
+    # are read solely to keep the skipped count honest (issue #292).
+    if (( in_window )); then
+      # Trend against the previous shown entry
+      local trend="-" trend_s=""
+      if (( prev_score >= 0 )); then
+        if (( score > prev_score )); then
+          trend="up" trend_s="${g_up} +$((score - prev_score))"
+        elif (( score < prev_score )); then
+          trend="down" trend_s="${g_down} -$((prev_score - score))"
+        else
+          trend="same" trend_s="$g_same"
+        fi
       fi
-    fi
 
-    # Text fields are user-writable state: sanitized before display.
-    ui_sanitize_field "$ts"; ts="$_UI_S"
-    ui_sanitize_field "$rating"; rating="$_UI_S"
-    if is_truthy "$styled"; then
-      # Format timestamp for display (remove T and Z)
-      local display_ts="${ts/T/ }"
-      display_ts="${display_ts%Z}"
-      _UI_TROWS+=("${display_ts}${UI_US}${score}${UI_US}${trend_s}${UI_US}${rating}${UI_US}${warnings}/${failures}")
-    else
-      _UI_TROWS+=("${ts}${UI_US}${score}${UI_US}${trend}${UI_US}${rating}${UI_US}${warnings}${UI_US}${failures}")
-    fi
-    scores+=("$score")
-    shown=$((shown + 1))
+      # Text fields are user-writable state: sanitized before display.
+      ui_sanitize_field "$ts"; ts="$_UI_S"
+      ui_sanitize_field "$rating"; rating="$_UI_S"
+      if is_truthy "$styled"; then
+        # Format timestamp for display (remove T and Z)
+        local display_ts="${ts/T/ }"
+        display_ts="${display_ts%Z}"
+        _UI_TROWS+=("${display_ts}${UI_US}${score}${UI_US}${trend_s}${UI_US}${rating}${UI_US}${warnings}/${failures}")
+      else
+        _UI_TROWS+=("${ts}${UI_US}${score}${UI_US}${trend}${UI_US}${rating}${UI_US}${warnings}${UI_US}${failures}")
+      fi
+      scores+=("$score")
+      shown=$((shown + 1))
 
-    prev_score=$score
+      prev_score=$score
+    fi
     i=$((i + 1))
   done
 
@@ -320,8 +343,17 @@ history_show() {
     _UI_THINT="mdoctor history | cat"
     ui_border check
     local unit="runs"
-    [ "$total" -eq 1 ] && unit="run"
-    ui_table "health history" "${shown} of ${total} ${unit}"
+    # Issue #292 (history-8): pluralise on the readable denominator
+    # (total - skipped), not on `shown` — `history 1` over 5 clean runs
+    # must read "1 of 5 runs", not "1 of 5 run".
+    [ $(( total - skipped )) -eq 1 ] && unit="run"
+    # Issue #292 (history-7): the footer counts only readable entries;
+    # skipped (corrupt/unreadable) entries are reported separately, so
+    # "6 of 9 runs" after 3 skip warnings becomes "6 of 6 runs (3 skipped)".
+    # `skipped` is counted over all files, window or not (history-8).
+    local footer="${shown} of $(( total - skipped )) ${unit}"
+    [ "$skipped" -gt 0 ] && footer="${footer} (${skipped} skipped)"
+    ui_table "health history" "$footer"
     if [ "$shown" -gt 1 ]; then
       ui_spark ${scores[@]+"${scores[@]}"}
       [ -n "$_UI_M" ] && ui_emit "  ${UI_C_DIM}trend${UI_C_RESET}  ${_UI_M}"

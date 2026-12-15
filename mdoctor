@@ -429,7 +429,7 @@ cmd_check() {
         ;;
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor check --help' for usage."
+        usage_hint "Run 'mdoctor check --help' for usage."
         return 1
         ;;
     esac
@@ -660,7 +660,7 @@ cmd_clean() {
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
       --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
       --verbose) MDOCTOR_VERBOSE=true; export MDOCTOR_VERBOSE; shift ;;  # styled: full log lines
-      *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
+      *) error "Unknown option: $1"; usage_hint "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
 
@@ -738,10 +738,19 @@ cmd_fix() {
   # Platform gate (Task 1.2): macOS-only fix targets refuse on Linux
   # before any module code runs. Keep this ahead of registry validation:
   # a known macOS target is foreign-platform, not an unknown name.
+  # pacman is the Arch-family mirror of that gate (issue #292, fix-3): on
+  # Debian it used to fall through to the generic unknown-target error,
+  # hiding the real reason — name the platform family like the macOS case.
   case "$target" in
     homebrew|permissions|spotlight|bluetooth|audio|wifi|timemachine|disk)
       if ! is_macos; then
         error "Fix target '${target}' is macOS-only (running on $(platform_name))."
+        return 1
+      fi
+      ;;
+    pacman)
+      if ! is_arch; then
+        error "Fix target 'pacman' is Arch-only (running on $(platform_name))."
         return 1
       fi
       ;;
@@ -1176,13 +1185,24 @@ cmd_list() {
   # Piped/plain: one tab-separated record per module, no header —
   #   type  name  risk  category  description
   # Styled: one table per module type (lib/ui.sh ui_table).
-  local type title count note
+  local type title count note unit hint
   for type in check cleanup diagnose fix; do
     case "$type" in
       check)    title="check modules";    count="$_REG_COUNT_CHECK";    note="all read-only" ;;
       cleanup)  title="cleanup modules";  count="$_REG_COUNT_CLEANUP";  note="dry-run by default" ;;
       diagnose) title="diagnose modules"; count="$_REG_COUNT_DIAGNOSE"; note="all read-only" ;;
       *)        title="fix targets";      count="$_REG_COUNT_FIX";      note="preview only (dry-run)" ;;
+    esac
+    # Issue #292 (cli-basics-8): pluralise the footer unit on the shown
+    # count ("1 module", not "1 modules") and hint at the flag that runs
+    # one entry of THIS table, not always check -m.
+    unit="${title#* }"
+    [ "$count" -eq 1 ] && unit="${unit%s}"
+    case "$type" in
+      check)    hint="run one: mdoctor check -m <name>" ;;
+      cleanup)  hint="run one: mdoctor clean -m <name>" ;;
+      diagnose) hint="run it: mdoctor diagnose" ;;
+      *)        hint="run one: mdoctor fix <target>" ;;
     esac
     _list_rows "$type"
     if is_truthy "$UI_STYLED"; then
@@ -1191,14 +1211,19 @@ cmd_list() {
       _UI_TA=(l l l l)
       _UI_THINT="mdoctor list | cat"
       ui_border check
-      ui_table "$title" "${count} ${title#* }${UI_G_SEP}${note}"
+      ui_table "$title" "${count} ${unit}${UI_G_SEP}${note}"
+      local _l
+      ui_wrap "$UI_WIDTH" "$hint"
+      for _l in "${_UI_WRAP[@]}"; do
+        ui_emit "${UI_C_DIM}${_l}${UI_C_RESET}"
+      done
     else
       ui_table ""
     fi
   done
   if is_truthy "$UI_STYLED"; then
     local _l
-    ui_wrap "$UI_WIDTH" "${MDOCTOR_OS_NAME}${UI_G_SEP}run one: mdoctor check -m <name>"
+    ui_wrap "$UI_WIDTH" "${MDOCTOR_OS_NAME}"
     for _l in "${_UI_WRAP[@]}"; do
       ui_emit "${UI_C_DIM}${_l}${UI_C_RESET}"
     done
@@ -1246,19 +1271,19 @@ cmd_history() {
     case "$arg" in
       -[0-9]*)
         error "Invalid count: $arg (expected a positive integer)"
-        echo "Usage: mdoctor history [count]"
+        usage_hint "Usage: mdoctor history [count]"
         return 1
         ;;
       -*)
         error "Unknown option: $arg"
-        echo "Usage: mdoctor history [count]"
+        usage_hint "Usage: mdoctor history [count]"
         return 1
         ;;
     esac
   done
   if [[ $# -gt 1 ]]; then
     error "Unknown argument: $2"
-    echo "Usage: mdoctor history [count]"
+    usage_hint "Usage: mdoctor history [count]"
     return 1
   fi
   if [[ $# -eq 1 ]]; then
@@ -1267,7 +1292,7 @@ cmd_history() {
     count="${1#"${1%%[!0]*}"}"
     if ! is_uint "$1" || [[ -z "$count" ]]; then
       error "Invalid count: $1 (expected a positive integer)"
-      echo "Usage: mdoctor history [count]"
+      usage_hint "Usage: mdoctor history [count]"
       return 1
     fi
     [[ ${#count} -gt 9 ]] && count=999999999
@@ -1307,7 +1332,7 @@ cmd_diagnose() {
     case "$1" in
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor diagnose --help' for usage."
+        usage_hint "Run 'mdoctor diagnose --help' for usage."
         return 1
         ;;
     esac
@@ -1385,7 +1410,7 @@ cmd_update() {
         ;;
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor update --help' for usage."
+        usage_hint "Run 'mdoctor update --help' for usage."
         return 1
         ;;
     esac
@@ -1840,10 +1865,29 @@ _cmd_orient_body() {
 
 main() {
   # --no-color is global (handled at startup): drop every occurrence so no
-  # command parser — reject_extra_args included — ever sees it.
-  local _args=() _a
+  # command parser — reject_extra_args included — ever sees it. A --debug
+  # BEFORE the subcommand is equally global (issue #292, fix-7): consume
+  # it here and enable MDOCTOR_DEBUG, as --no-color enables MDOCTOR_NO_COLOR.
+  # A --debug after the subcommand stays in the args for parse_common_args
+  # (or reject_extra_args, which keeps it a usage error for flag-less
+  # commands like history — issue #233).
+  local _args=() _a _pre=1
   for _a in "$@"; do
-    [ "$_a" = "--no-color" ] || _args+=("$_a")
+    case "$_a" in
+      --no-color) ;;
+      --debug)
+        if [ "$_pre" -eq 1 ]; then
+          MDOCTOR_DEBUG=true
+          export MDOCTOR_DEBUG
+        else
+          _args+=("$_a")
+        fi
+        ;;
+      *)
+        _pre=0
+        _args+=("$_a")
+        ;;
+    esac
   done
   set -- ${_args[@]+"${_args[@]}"}
 
@@ -1866,7 +1910,7 @@ main() {
     "")        cmd_orient ;;
     *)
       error "Unknown command: ${command}"
-      echo "Run 'mdoctor help' for usage."
+      usage_hint "Run 'mdoctor help' for usage."
       return 1
       ;;
   esac

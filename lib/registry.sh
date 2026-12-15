@@ -337,8 +337,35 @@ command_class() {
 # every entry is marked read-only / modifies / deletes, and the three
 # classes stay distinguishable in a `cat -v` capture, never by color
 # alone.
+#
+# Plain (piped) output keeps the historical fixed-width row. Styled
+# output (issue #292, cli-basics-6) instead emits one line per command
+# as "  <name [RISK] class><pad><description>": the label column is sized
+# from the longest label, so every description starts in the same
+# column and help_render wraps it inside that column at UI_WIDTH —
+# at 80 columns no row wraps mid-description any more.
 registry_command_lines() {
   local i=0
+  if is_truthy "${UI_STYLED:-false}" && declare -f ui_len >/dev/null 2>&1; then
+    local w=0 label
+    local -a labels=()
+    while (( i < _CMD_COUNT )); do
+      command_class "${_CMD_RISKS[$i]}" >/dev/null || _CMD_CLASS="unknown"
+      label="${_CMD_NAMES[$i]} [${_CMD_RISKS[$i]}] $_CMD_CLASS"
+      labels[$i]="$label"
+      ui_len "$label"
+      [ "$_UI_LEN" -gt "$w" ] && w=$_UI_LEN
+      i=$((i + 1))
+    done
+    i=0
+    while (( i < _CMD_COUNT )); do
+      ui_rep " " $(( w + 2 - ${#labels[$i]} ))
+      printf '  %s%s%s\n' "${labels[$i]}" "$_UI_R" "${_CMD_DESCS[$i]}"
+      i=$((i + 1))
+    done
+    return 0
+  fi
+  i=0
   while (( i < _CMD_COUNT )); do
     command_class "${_CMD_RISKS[$i]}" >/dev/null || _CMD_CLASS="unknown"
     printf '  %s%-12s%s %-7s %-9s %s\n' \
