@@ -1375,6 +1375,14 @@ cmd_update() {
         channel="$2"
         shift 2
         ;;
+      --channel=*)
+        channel="${1#--channel=}"
+        if [[ -z "$channel" ]]; then
+          error "Missing value for --channel"
+          return 1
+        fi
+        shift
+        ;;
       *)
         error "Unknown option: $1"
         echo "Run 'mdoctor update --help' for usage."
@@ -1569,7 +1577,7 @@ update_from_tag() {
     return 0
   fi
 
-  if ! git -C "$MDOCTOR_DIR" merge --ff-only "$tag"; then
+  if ! git -C "$MDOCTOR_DIR" merge --ff-only --no-stat "$tag" >/dev/null; then
     error "Update failed. Repository may have local changes or diverged history."
     echo "Try resolving git state manually in: ${MDOCTOR_DIR}"
     return 1
@@ -1581,6 +1589,7 @@ update_from_tag() {
   fi
 
   update_say ok "Update complete: ${local_label} -> ${tag}"
+  echo "Current version: $("${MDOCTOR_DIR}"/mdoctor version 2>/dev/null || echo "mdoctor $(mdoctor_version_full)")"
 }
 
 update_from_branch() {
@@ -1622,7 +1631,10 @@ update_from_branch() {
     return 0
   fi
 
-  if ! git -C "$MDOCTOR_DIR" pull --ff-only "$remote" "$branch"; then
+  # Merge the already-fetched remote ref quietly: no "Updating X..Y /
+  # Fast-forward" line and no diffstat — the summary below carries the
+  # version-from-to line instead (#291).
+  if ! git -C "$MDOCTOR_DIR" merge --ff-only --no-stat "$remote_ref" >/dev/null; then
     error "Update failed. Repository may have local changes or diverged history."
     echo "Try resolving git state manually in: ${MDOCTOR_DIR}"
     return 1

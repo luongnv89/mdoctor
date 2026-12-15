@@ -1,0 +1,117 @@
+#!/usr/bin/env bats
+# Issue #291: `mdoctor update` output — the equals flag form, a concise
+# version-from-to summary with no raw git fast-forward/diffstat noise, and
+# the same completion block (incl. "Current version") on both channels.
+
+load 'helpers/assert'
+load 'helpers/fixture'
+
+ROOT_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+export ROOT_DIR
+
+setup_file() {
+  cd "$ROOT_DIR" || return 1
+  export TEST_TMP
+  FIXTURE_ROOT="$(fixture_root)"
+  export FIXTURE_ROOT
+  TEST_TMP="$(mktemp -d "$FIXTURE_ROOT/mdoctor-test-upd.$(fixture_run_id).XXXXXX")"
+  fixture_trap_cleanup "$TEST_TMP"
+  mkdir -p "$TEST_TMP/home" "$TEST_TMP/bin"
+  export MDOCTOR_ASSUME_YES=true
+  export MDOCTOR_SKIP_PLATFORM_CHECK=true
+  # Fixture remote = the working tree (including uncommitted fixes) copied
+  # and committed fresh, so the installed mdoctor carries this branch's
+  # code (a plain `git clone` would miss uncommitted edits).
+  mkdir -p "$TEST_TMP/remote"
+  cp -r "$ROOT_DIR"/. "$TEST_TMP/remote"/
+  rm -rf "$TEST_TMP/remote/.git"
+  git -C "$TEST_TMP/remote" init -q
+  git -C "$TEST_TMP/remote" config user.name "mdoctor test"
+  git -C "$TEST_TMP/remote" config user.email "test@example.com"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" commit -qm "fixture"
+  git -C "$TEST_TMP/remote" checkout -q -B main
+  # Install mdoctor from the fixture remote on channel main, so the
+  # installed copy is a git checkout (MDOCTOR_DIR) with origin = the remote.
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install" \
+  MDOCTOR_BIN_DIR="$TEST_TMP/bin" MDOCTOR_BINARY_NAME="mdoctor" \
+  HOME="$TEST_TMP/home" ./install.sh --channel main >"$TEST_TMP/install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/install.out"; return 1; }
+}
+
+teardown_file() {
+  [ -n "${TEST_TMP:-}" ] && rm -rf "$TEST_TMP"
+  return 0
+}
+
+setup() {
+  [ -d "${TEST_TMP:-}" ] || skip "fixture missing"
+  [ -d "$TEST_TMP/install/.git" ] || skip "install is not a git checkout"
+}
+
+@test "update accepts the equals form --channel=<name>" {
+  local rc=0
+  HOME="$TEST_TMP/home" "$TEST_TMP/install/mdoctor" update --channel=bogus >"$TEST_TMP/eq.out" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "expected non-zero exit for a bogus channel"
+  assert_contains "$TEST_TMP/eq.out" "Unsupported update channel"
+  ! grep -q "Unknown option" "$TEST_TMP/eq.out" \
+    || fail "--channel=<name> was not parsed as the channel option"
+}
+
+@test "main-channel update prints a concise summary with no raw git noise" {
+  echo "# bump" >>"$TEST_TMP/remote/README.md"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "bump"
+  HOME="$TEST_TMP/home" "$TEST_TMP/install/mdoctor" update --channel main >"$TEST_TMP/upd-main.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/upd-main.out"; fail "main-channel update failed"; }
+  assert_contains "$TEST_TMP/upd-main.out" "Update complete:"
+  assert_contains "$TEST_TMP/upd-main.out" "Current version:"
+  ! grep -q "Fast-forward" "$TEST_TMP/upd-main.out" || fail "raw Fast-forward line leaked"
+  ! grep -q "files changed" "$TEST_TMP/upd-main.out" || fail "diffstat summary leaked"
+  ! grep -q "create mode" "$TEST_TMP/upd-main.out" || fail "create-mode lines leaked"
+  ! grep -qE "^From .*/\.git|FETCH_HEAD" "$TEST_TMP/upd-main.out" || fail "raw fetch line leaked"
+}
+
+@test "main-channel update --check reports the available update without merging" {
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -q --allow-empty -m "bump2"
+  local before
+  before="$(git -C "$TEST_TMP/install" rev-parse HEAD)"
+  HOME="$TEST_TMP/home" "$TEST_TMP/install/mdoctor" update --channel main --check >"$TEST_TMP/chk.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/chk.out"; fail "main-channel update --check failed"; }
+  assert_contains "$TEST_TMP/chk.out" "Update available:"
+  [ "$(git -C "$TEST_TMP/install" rev-parse HEAD)" = "$before" ] || fail "--check moved HEAD"
+}
+
+# --- Stable channel (annotated unsigned tags; no gpg needed) — issue #291 --
+
+@test "stable install suppresses git's detached-HEAD advice block" {
+  git -C "$TEST_TMP/remote" tag -a v9.9.9 -m "rel" 2>/dev/null || true
+  mkdir -p "$TEST_TMP/st/bin"
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-st" \
+    MDOCTOR_BIN_DIR="$TEST_TMP/st/bin" HOME="$TEST_TMP/home" \
+    ./install.sh >"$TEST_TMP/st.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/st.out"; fail "stable install failed"; }
+  [ -d "$TEST_TMP/install-st/.git" ] || fail "stable install did not produce a git checkout"
+  ! grep -qi "detached HEAD" "$TEST_TMP/st.out" \
+    || fail "git detached-HEAD advice leaked into the stable install output"
+}
+
+@test "stable update ends with the same completion block as main (Current version, no diffstat)" {
+  git -C "$TEST_TMP/remote" tag -a v9.9.9 -m "rel" 2>/dev/null || true
+  mkdir -p "$TEST_TMP/st2/bin"
+  MDOCTOR_REPO_URL="$TEST_TMP/remote" MDOCTOR_INSTALL_DIR="$TEST_TMP/install-st2" \
+    MDOCTOR_BIN_DIR="$TEST_TMP/st2/bin" HOME="$TEST_TMP/home" \
+    ./install.sh >"$TEST_TMP/st2-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/st2-install.out"; fail "stable install (parity) failed"; }
+  # Advance the remote with a new commit and a newer annotated tag.
+  echo "# rel2" >>"$TEST_TMP/remote/README.md"
+  git -C "$TEST_TMP/remote" add -A
+  git -C "$TEST_TMP/remote" -c user.name=t -c user.email=t@e commit -qm "rel2"
+  git -C "$TEST_TMP/remote" tag -a v9.9.10 -m "rel2"
+  HOME="$TEST_TMP/home" "$TEST_TMP/install-st2/mdoctor" update >"$TEST_TMP/upd-stable.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/upd-stable.out"; fail "stable update failed"; }
+  assert_contains "$TEST_TMP/upd-stable.out" "Update complete:"
+  assert_contains "$TEST_TMP/upd-stable.out" "Current version:"
+  ! grep -q "Fast-forward" "$TEST_TMP/upd-stable.out" || fail "stable update leaked Fast-forward output"
+  ! grep -q "files changed" "$TEST_TMP/upd-stable.out" || fail "stable update leaked a diffstat"
+}

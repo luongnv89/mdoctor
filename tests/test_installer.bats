@@ -160,3 +160,64 @@ _install_roundtrip() {
     ./install.sh >"$TEST_TMP/${stem}-install.out" 2>&1 \
     || { tail -n 20 "$TEST_TMP/${stem}-install.out"; fail "install.sh failed (${stem})"; }
 }
+
+# --- Issue #291 regression tests -------------------------------------------
+
+@test "install.sh accepts the equals form --channel=<name>" {
+  local rc=0
+  MDOCTOR_SKIP_PLATFORM_CHECK=true bash ./install.sh --channel=bogus >"$TEST_TMP/eq.out" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "expected non-zero exit for a bogus channel"
+  assert_contains "$TEST_TMP/eq.out" "Unknown channel 'bogus'"
+  ! grep -q "Unknown option" "$TEST_TMP/eq.out" \
+    || fail "--channel=<name> was not parsed as the channel option"
+}
+
+@test "install.sh --help documents MDOCTOR_ASSUME_YES and the MDOCTOR_BIN_DIR rules" {
+  bash ./install.sh --help >"$TEST_TMP/help.out" 2>&1
+  assert_contains "$TEST_TMP/help.out" "MDOCTOR_ASSUME_YES"
+  grep -q "MDOCTOR_BIN_DIR" "$TEST_TMP/help.out" || fail "help omits MDOCTOR_BIN_DIR"
+  grep -qi "existing directory ending in /bin" "$TEST_TMP/help.out" \
+    || fail "help omits the existing-/bin rule for MDOCTOR_BIN_DIR"
+}
+
+@test "custom binary name is used in Get started and the post-install lookup" {
+  local bin_dir="$TEST_TMP/custbin/bin"
+  mkdir -p "$bin_dir"
+  MDOCTOR_REPO_URL="$ROOT_DIR" \
+  MDOCTOR_INSTALL_DIR="$TEST_TMP/custbin/install" \
+  MDOCTOR_BIN_DIR="$bin_dir" \
+  MDOCTOR_BINARY_NAME="ut-mdoc" \
+  HOME="$TEST_TMP/home" \
+  PATH="${bin_dir}:${PATH}" \
+    ./install.sh >"$TEST_TMP/custbin-install.out" 2>&1 \
+    || { tail -n 20 "$TEST_TMP/custbin-install.out"; fail "custom-name install failed"; }
+  assert_contains "$TEST_TMP/custbin-install.out" "installed successfully"
+  assert_contains "$TEST_TMP/custbin-install.out" "ut-mdoc help"
+  ! grep -q "mdoctor help" "$TEST_TMP/custbin-install.out" \
+    || fail "Get started still says 'mdoctor help' for a custom binary name"
+  [ -L "$bin_dir/ut-mdoc" ] || fail "expected symlink ut-mdoc in the bin dir"
+}
+
+@test "re-install on a read-only bin dir prints the sudo notice at most once" {
+  [ "$(id -u)" = 0 ] && skip "sudo path needs a non-root runner"
+  local stem="sudonce"
+  _install_roundtrip "$stem"
+  local bin_dir="$TEST_TMP/${stem}/bin"
+  # Hermetic fake sudo: a no-op that always succeeds, so the install reaches
+  # both the replace and the create sudo paths without real privilege.
+  local fakebin="$TEST_TMP/${stem}/fakebin"
+  mkdir -p "$fakebin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$fakebin/sudo"
+  chmod +x "$fakebin/sudo"
+  chmod 555 "$bin_dir"
+  local rc=0
+  MDOCTOR_REPO_URL="$ROOT_DIR" MDOCTOR_INSTALL_DIR="$TEST_TMP/${stem}/install" \
+    MDOCTOR_BIN_DIR="$bin_dir" MDOCTOR_BINARY_NAME="mdoctor" \
+    HOME="$TEST_TMP/home" PATH="$fakebin:$PATH" \
+    ./install.sh >"$TEST_TMP/${stem}-second.out" 2>&1 || rc=$?
+  chmod 755 "$bin_dir"
+  [ "$rc" -eq 0 ] || { tail -n 20 "$TEST_TMP/${stem}-second.out"; fail "re-install failed"; }
+  local n
+  n="$(grep -c "Need sudo to write to" "$TEST_TMP/${stem}-second.out")"
+  [ "$n" -eq 1 ] || fail "expected exactly one sudo notice on re-install, got $n"
+}

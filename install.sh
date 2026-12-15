@@ -38,8 +38,10 @@ usage() {
   echo "  MDOCTOR_CHANNEL               Same as --channel (default: stable)"
   echo "  MDOCTOR_REPO_URL              Git remote to install from"
   echo "  MDOCTOR_INSTALL_DIR           Install location (default: ~/.mdoctor)"
-  echo "  MDOCTOR_BIN_DIR               Directory for the symlink (default: /usr/local/bin)"
+  echo "  MDOCTOR_BIN_DIR               Directory for the symlink (default: /usr/local/bin)."
+  echo "                                Must be an existing directory ending in /bin"
   echo "  MDOCTOR_BINARY_NAME           Symlink name (default: mdoctor)"
+  echo "  MDOCTOR_ASSUME_YES            Set to true to skip interactive confirmation gates"
   echo "  MDOCTOR_REQUIRE_TAG_SIGNATURE Set to true to refuse unsigned tags"
 }
 
@@ -72,12 +74,28 @@ success() { echo "${GREEN}[ok]${RESET} $*"; }
 warn()    { echo "${YELLOW}[warn]${RESET} $*"; }
 fail()    { echo "${RED}[error]${RESET} $*" >&2; exit 1; }
 
+# Print the "Need sudo to write to ..." notice at most once per run: the
+# symlink replace path and the create path both hit it on a re-install, and
+# a doubled notice is noise (#291).
+_sudo_notified=false
+_say_need_sudo() {
+  if [ "$_sudo_notified" = false ]; then
+    info "Need sudo to write to ${BIN_DIR}"
+    _sudo_notified=true
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --channel)
       [ -n "${2:-}" ] || fail "Missing value for --channel (stable|main)"
       CHANNEL="$2"
       shift 2
+      ;;
+    --channel=*)
+      CHANNEL="${1#--channel=}"
+      [ -n "$CHANNEL" ] || fail "Missing value for --channel (stable|main)"
+      shift
       ;;
     -h|--help)
       usage
@@ -318,7 +336,9 @@ install_fresh_clone() {
     tag="$(latest_release_tag "$REPO_URL")"
     [ -n "$tag" ] || fail "No release tags (vX.Y.Z) found at ${REPO_URL}."
     info "Channel stable: cloning release ${tag} from ${REPO_URL}..."
-    git clone --depth 1 --branch "$tag" "$REPO_URL" "$INSTALL_DIR"
+    # -c advice.detachedHead=false: a tag checkout is detached HEAD; without
+    # this git prints its full advice block (#291).
+    git clone --depth 1 -c advice.detachedHead=false --branch "$tag" "$REPO_URL" "$INSTALL_DIR"
     verify_release_tag "$INSTALL_DIR" "$tag" || {
       rm -rf -- "$INSTALL_DIR"
       fail "Release tag '${tag}' failed verification — removed '${INSTALL_DIR}'."
@@ -462,7 +482,7 @@ if [ -L "$BIN_LINK" ]; then
   if [ -w "$(dirname "$BIN_LINK")" ]; then
     rm -f "$BIN_LINK"
   else
-    info "Need sudo to write to ${BIN_DIR}"
+    _say_need_sudo
     sudo rm -f "$BIN_LINK"
   fi
 elif [ -e "$BIN_LINK" ]; then
@@ -472,28 +492,29 @@ fi
 if [ -w "$BIN_DIR" ]; then
   ln -s "${INSTALL_DIR}/mdoctor" "${BIN_LINK}"
 else
-  info "Need sudo to write to ${BIN_DIR}"
+  _say_need_sudo
   sudo ln -s "${INSTALL_DIR}/mdoctor" "${BIN_LINK}"
 fi
 
-# Verify
-if command -v mdoctor >/dev/null 2>&1; then
+# Verify — look up the configured binary name, not a hardcoded "mdoctor"
+# (#291: a custom-name install reported success on an unrelated mdoctor).
+if command -v "$BINARY_NAME" >/dev/null 2>&1; then
   echo
   success "mdoctor installed successfully!"
   echo
-  echo "  Version:  $(mdoctor version)"
+  echo "  Version:  $("${BIN_LINK}" version)"
   echo "  Location: ${INSTALL_DIR}"
   echo "  Binary:   ${BIN_DIR}/${BINARY_NAME}"
   echo
   echo "${BOLD}Get started:${RESET}"
-  echo "  mdoctor help       # Show all commands (read-only)"
-  echo "  mdoctor check      # Run health audit (read-only)"
-  echo "  mdoctor info       # Quick system overview (read-only)"
-  echo "  mdoctor clean      # Preview cleanup (dry-run)"
-  echo "  mdoctor fix all    # Preview common fixes [SAFE] (dry-run only)"
+  echo "  ${BINARY_NAME} help       # Show all commands (read-only)"
+  echo "  ${BINARY_NAME} check      # Run health audit (read-only)"
+  echo "  ${BINARY_NAME} info       # Quick system overview (read-only)"
+  echo "  ${BINARY_NAME} clean      # Preview cleanup (dry-run)"
+  echo "  ${BINARY_NAME} fix all    # Preview common fixes [SAFE] (dry-run only)"
   echo
 else
-  warn "mdoctor was installed but '${BIN_DIR}' may not be in your PATH."
+  warn "${BINARY_NAME} was installed but '${BIN_DIR}' may not be in your PATH."
   echo
   echo "Add this to your shell profile (~/.zshrc or ~/.bashrc):"
   echo "  export PATH=\"${BIN_DIR}:\$PATH\""
