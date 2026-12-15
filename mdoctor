@@ -429,7 +429,7 @@ cmd_check() {
         ;;
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor check --help' for usage."
+        usage_hint "Run 'mdoctor check --help' for usage."
         return 1
         ;;
     esac
@@ -660,7 +660,7 @@ cmd_clean() {
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
       --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
       --verbose) MDOCTOR_VERBOSE=true; export MDOCTOR_VERBOSE; shift ;;  # styled: full log lines
-      *) error "Unknown option: $1"; echo "Run 'mdoctor clean --help' for usage."; return 1 ;;
+      *) error "Unknown option: $1"; usage_hint "Run 'mdoctor clean --help' for usage."; return 1 ;;
     esac
   done
 
@@ -1246,19 +1246,19 @@ cmd_history() {
     case "$arg" in
       -[0-9]*)
         error "Invalid count: $arg (expected a positive integer)"
-        echo "Usage: mdoctor history [count]"
+        usage_hint "Usage: mdoctor history [count]"
         return 1
         ;;
       -*)
         error "Unknown option: $arg"
-        echo "Usage: mdoctor history [count]"
+        usage_hint "Usage: mdoctor history [count]"
         return 1
         ;;
     esac
   done
   if [[ $# -gt 1 ]]; then
     error "Unknown argument: $2"
-    echo "Usage: mdoctor history [count]"
+    usage_hint "Usage: mdoctor history [count]"
     return 1
   fi
   if [[ $# -eq 1 ]]; then
@@ -1267,7 +1267,7 @@ cmd_history() {
     count="${1#"${1%%[!0]*}"}"
     if ! is_uint "$1" || [[ -z "$count" ]]; then
       error "Invalid count: $1 (expected a positive integer)"
-      echo "Usage: mdoctor history [count]"
+      usage_hint "Usage: mdoctor history [count]"
       return 1
     fi
     [[ ${#count} -gt 9 ]] && count=999999999
@@ -1307,7 +1307,7 @@ cmd_diagnose() {
     case "$1" in
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor diagnose --help' for usage."
+        usage_hint "Run 'mdoctor diagnose --help' for usage."
         return 1
         ;;
     esac
@@ -1385,7 +1385,7 @@ cmd_update() {
         ;;
       *)
         error "Unknown option: $1"
-        echo "Run 'mdoctor update --help' for usage."
+        usage_hint "Run 'mdoctor update --help' for usage."
         return 1
         ;;
     esac
@@ -1866,7 +1866,7 @@ main() {
     "")        cmd_orient ;;
     *)
       error "Unknown command: ${command}"
-      echo "Run 'mdoctor help' for usage."
+      usage_hint "Run 'mdoctor help' for usage."
       return 1
       ;;
   esac

@@ -67,6 +67,14 @@ parse_common_args() {
   return 0
 }
 
+# usage_hint TEXT — the "Run 'mdoctor …' for usage." line that follows an
+# error. Errors go to stderr (error/ui_error), so the hint belongs on the
+# same stream: a usage error leaves stdout empty (issue #292,
+# cli-basics-11). All six call sites route through this one helper.
+usage_hint() {
+  echo "$*" >&2
+}
+
 # reject_extra_args [ARGS...]
 # Shared usage-error gate for the commands that define no options of
 # their own — info, list, benchmark, version, help (issue #233). --debug
@@ -83,7 +91,7 @@ reject_extra_args() {
   else
     echo "Error: Unknown option: $1" >&2
   fi
-  echo "Run 'mdoctor help' for usage."
+  usage_hint "Run 'mdoctor help' for usage."
   return 1
 }
 
