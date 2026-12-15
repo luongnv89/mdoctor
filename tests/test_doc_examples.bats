@@ -151,6 +151,25 @@ _rejection_seen() {
     || fail "no Linux-only 'fix pacman' row"
 }
 
+@test "fix cheat sheet states the preview-only dry-run contract" {
+  # Issue #295 review: the table's LOW/MED values describe the operations
+  # being previewed; the fix command itself is [SAFE] and never executes.
+  local fix_section want
+  fix_section="$(awk '
+    /^## Fix Cheat Sheet/ { in_fix=1 }
+    in_fix && /^---[[:space:]]*$/ { exit }
+    in_fix { print }
+  ' "$GUIDEBOOK")"
+  [ -n "$fix_section" ] || fail "Fix Cheat Sheet section not found"
+  for want in 'preview-only' '[SAFE]' '[DRY RUN]' 'never executed' 'underlying operations'; do
+    printf '%s\n' "$fix_section" | grep -Fq "$want" \
+      || fail "Fix Cheat Sheet missing '$want'"
+  done
+  if printf '%s\n' "$fix_section" | grep -Fq 'Run all applicable fixes'; then
+    fail "Fix Cheat Sheet still presents fix all as an applying run"
+  fi
+}
+
 @test "every fenced command example executes without rejection" {
   local ran=0 skipped_macos=0 skipped_linux=0 templates=0
   local macos_examples=0 linux_examples=0

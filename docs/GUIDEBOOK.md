@@ -158,6 +158,8 @@ and `-m` may be given once; use `--interactive` to run several modules.
 
 ## Fix Cheat Sheet
 
+`mdoctor fix` is preview-only and `[SAFE]`: each command is printed with a `[DRY RUN]` prefix and never executed. The Risk column describes the underlying operations being previewed, not the `fix` command itself.
+
 | Target | What it does | Risk | Platform |
 |--------|--------------|------|----------|
 | `dns` | Flush DNS cache | LOW | Both |
@@ -173,11 +175,11 @@ and `-m` may be given once; use `--interactive` to run several modules.
 | `timemachine` | Verify Time Machine backups (may take a long time) | MED | macOS only |
 
 ```bash
-mdoctor fix dns          # Flush DNS cache (runs on both platforms)
-mdoctor fix apt          # Debian Linux only — repair APT packages
-mdoctor fix pacman       # Arch Linux only — repair pacman packages
-mdoctor fix wifi         # macOS only — renew DHCP, flush DNS, cycle Wi-Fi
-mdoctor fix all          # Run all applicable fixes for this platform
+mdoctor fix dns          # Preview flushing the DNS cache (runs on both platforms)
+mdoctor fix apt          # Debian Linux only — preview APT package repairs
+mdoctor fix pacman       # Arch Linux only — preview pacman package repairs
+mdoctor fix wifi         # macOS only — preview DHCP renewal, DNS flush and Wi-Fi cycle
+mdoctor fix all          # Preview all applicable fixes for this platform
 ```
 
 ---
