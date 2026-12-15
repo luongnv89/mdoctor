@@ -250,3 +250,59 @@ _fits() {
   _has_esc "$out" && fail "NO_COLOR clean emitted ESC"
   [[ "$out" == *"╭─┐summary┌"* ]] || fail "layout lost under NO_COLOR: $out"
 }
+
+@test "styled command table at 80 columns: one aligned description column (#292 cli-basics-6)" {
+  local out max stats
+  out="$(FORCE_COLOR=1 COLUMNS=80 "$ROOT_DIR/mdoctor" 2>/dev/null | _strip)"
+  max="$(printf '%s\n' "$out" | _max_width)"
+  [ "$max" -le 80 ] || fail "widest line is $max: $out"
+  # 11 command rows; every description starts at the same cell, and every
+  # wrapped continuation line hangs at exactly that column (pre-fix the
+  # clean/diagnose rows wrapped with the continuation under the badge).
+  stats="$(printf '%s\n' "$out" | awk '
+    /^Commands/ { sec=1; next }
+    /^Badges:/ { sec=0 }
+    sec && match($0, /^  [a-z]+ +\[[A-Z]+\] +(read-only|modifies|deletes) +/) {
+      if (off == "") off = RLENGTH; else if (RLENGTH != off) bad = 1
+      n++
+      next
+    }
+    sec && /^ +[^ ]/ && off != "" && substr($0, 1, off) !~ /^ *$/ { bad = 1 }
+    END { print n+0, off, bad+0 }')"
+  [ "$stats" = "11 29 0" ] || fail "command table not aligned/wrapped inside the column (rows off bad = $stats): $out"
+  # The clean row is one line at 80 columns (its description fits the
+  # column), instead of wrapping mid-description.
+  printf '%s\n' "$out" | grep -E '^  clean +\[HIGH\] +deletes +Run system cleanup' | grep -q "modules)" \
+    || fail "clean row wrapped mid-description: $out"
+}
+
+@test "styled list at 80 columns keeps category and description columns (#292 cli-basics-7)" {
+  local out max
+  out="$(FORCE_COLOR=1 COLUMNS=80 "$ROOT_DIR/mdoctor" list 2>/dev/null | _strip)"
+  printf '%s\n' "$out" | grep -qE '^│ trash +\[MED\] +System +Empty Trash' \
+    || fail "cleanup row lost category/description at 80 columns: $out"
+  if printf '%s\n' "$out" | grep -q "hidden:"; then
+    fail "hidden-columns note still printed at 80 columns: $out"
+  fi
+  out="$(FORCE_COLOR=1 COLUMNS=60 "$ROOT_DIR/mdoctor" list 2>/dev/null | _strip)"
+  max="$(printf '%s\n' "$out" | _max_width)"
+  [ "$max" -le 60 ] || fail "COLUMNS=60: widest line is $max: $out"
+}
+
+@test "styled list footers pluralise and each table carries its own run hint (#292 cli-basics-8)" {
+  local out last
+  out="$(FORCE_COLOR=1 COLUMNS=80 "$ROOT_DIR/mdoctor" list 2>/dev/null | _strip)"
+  printf '%s\n' "$out" | grep -qF "1 module · all read-only" \
+    || fail "diagnose footer not pluralised to '1 module': $out"
+  if printf '%s\n' "$out" | grep -q "1 modules"; then
+    fail "footer still says '1 modules': $out"
+  fi
+  printf '%s\n' "$out" | grep -qF "run one: mdoctor check -m <name>" || fail "check hint missing: $out"
+  printf '%s\n' "$out" | grep -qF "run one: mdoctor clean -m <name>" || fail "clean hint missing: $out"
+  printf '%s\n' "$out" | grep -qF "run it: mdoctor diagnose" || fail "diagnose hint missing: $out"
+  printf '%s\n' "$out" | grep -qF "run one: mdoctor fix <target>" || fail "fix hint missing: $out"
+  last="$(printf '%s\n' "$out" | tail -n 1)"
+  case "$last" in
+    *"check -m"*) fail "trailing line still hints check -m after every table: $last" ;;
+  esac
+}

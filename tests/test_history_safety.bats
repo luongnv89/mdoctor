@@ -67,3 +67,34 @@ EOF
   [ "$rc" -eq 0 ] || fail "history hung or failed on an unreadable entry (rc=$rc)"
   chmod 644 "$TMPHOME/.mdoctor/history/20260901_000000.json"
 }
+
+@test "styled history footer counts only readable runs, skipped reported separately (#292 history-7)" {
+  # Own HOME: TMPHOME is shared with the earlier tests in this file.
+  local H292="$TMPHOME/h292home"
+  mkdir -p "$H292/.mdoctor/history"
+  local i
+  for i in 1 2 3 4 5 6; do
+    printf '{"timestamp":"2026-09-15T10:0%s:00Z","score":%s,"rating":"Good","warnings":1,"failures":0}\n' \
+      "$i" "$((90 - i))" >"$H292/.mdoctor/history/20260915_10000${i}-1-${i}.json"
+  done
+  for i in 1 2 3; do
+    echo 'not json {{{' >"$H292/.mdoctor/history/2026091${i}_99999${i}-9-9.json"
+  done
+  local loc rc=0 out
+  loc="$(locale -a 2>/dev/null | grep -iE 'utf-?8' | head -n 1)"
+  [ -n "$loc" ] || loc=C
+  HOME="$H292" LC_ALL="$loc" TERM=xterm-256color FORCE_COLOR=1 COLUMNS=80 \
+    ./mdoctor history >"$TMPHOME/h292.out" 2>"$TMPHOME/h292.err" || rc=$?
+  [ "$rc" -eq 0 ] || fail "history exited $rc: $(cat "$TMPHOME/h292.err")"
+  out="$(sed 's/\x1b\[[0-9;]*m//g' "$TMPHOME/h292.out")"
+  printf '%s\n' "$out" | grep -qF "6 of 6 runs (3 skipped)" || fail "footer not counting readable runs only: $out"
+  if printf '%s\n' "$out" | grep -q "6 of 9"; then
+    fail "footer still counts corrupt entries in the total: $out"
+  fi
+  [ "$(grep -c 'skipping history entry' "$TMPHOME/h292.err")" -eq 3 ] \
+    || fail "expected 3 skip warnings on stderr: $(cat "$TMPHOME/h292.err")"
+  # Plain (piped) output is unchanged: six tab-separated records.
+  HOME="$H292" ./mdoctor history 2>/dev/null >"$TMPHOME/h292plain.out"
+  [ "$(grep -c '^2026-09-15T' "$TMPHOME/h292plain.out")" -eq 6 ] \
+    || fail "plain records changed: $(cat "$TMPHOME/h292plain.out")"
+}

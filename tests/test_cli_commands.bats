@@ -60,3 +60,34 @@ teardown_file() {
   [ "$rc" -ne 0 ] || fail "expected non-zero exit for URL remote"
   assert_contains "$TMPHOME/update-url.out" "not a URL"
 }
+
+@test "plain benchmark summary: all value-row borders align (#292 diagnose-bench-12)" {
+  local rc=0
+  PATH="$TMPHOME/stubbin:$PATH" ./mdoctor benchmark >"$TMPHOME/bench292.out" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || fail "benchmark exited $rc"
+  local block widths n
+  block="$(sed -n '/Results Summary/,/^$/p' "$TMPHOME/bench292.out" | sed 's/\x1b\[[0-9;]*m//g')"
+  # Every data row carries exactly two │ borders, so equal byte length
+  # == equal display width; the unit suffix must sit inside the cell.
+  widths="$(printf '%s\n' "$block" | awk '/│/ { print length($0) }' | sort -u)"
+  n="$(printf '%s\n' "$widths" | wc -l | tr -d ' ')"
+  [ "$n" -eq 1 ] || fail "summary rows differ in width ($widths): $block"
+  [ "$(printf '%s\n' "$block" | grep -c '│')" -ge 6 ] || fail "too few summary rows: $block"
+  printf '%s\n' "$block" | grep -q "MB/s" || fail "no MB/s row: $block"
+}
+
+@test "benchmark header risk wording agrees with the [LOW] modifies badge (#292 diagnose-bench-14)" {
+  local rc=0
+  PATH="$TMPHOME/stubbin:$PATH" FORCE_COLOR=1 COLUMNS=80 TERM=xterm-256color \
+    ./mdoctor benchmark >"$TMPHOME/bench292s.out" 2>/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || fail "benchmark exited $rc"
+  local out
+  out="$(sed 's/\x1b\[[0-9;]*m//g' "$TMPHOME/bench292s.out")"
+  printf '%s\n' "$out" | grep -q "modifies: writes a 256 MB scratch file, removed after" \
+    || fail "styled header does not carry the modifies wording: $out"
+  if printf '%s\n' "$out" | grep -q "read-only (a scratch file"; then
+    fail "header still claims read-only: $out"
+  fi
+  ./mdoctor help 2>/dev/null | grep -qE "^  benchmark +\[LOW\] +modifies" \
+    || fail "help row for benchmark is not [LOW] modifies"
+}
