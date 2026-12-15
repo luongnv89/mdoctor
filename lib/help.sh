@@ -146,6 +146,7 @@ usage_clean() {
   echo
   echo "Cleanup modules (${_REG_COUNT_CLEANUP}, risk-rated by blast radius):"
   registry_help_group cleanup
+  echo "  (apt also autoremoves unused packages; module descriptions: mdoctor list)"
   echo
   echo "Whitelist file: ~/.config/mdoctor/cleanup_whitelist"
   echo "Scope file: ~/.config/mdoctor/cleanup_scope.conf (dev_caches node_modules scan, worktrees and reclaim repo scan)"
