@@ -73,7 +73,14 @@ teardown_file() {
   n="$(printf '%s\n' "$widths" | wc -l | tr -d ' ')"
   [ "$n" -eq 1 ] || fail "summary rows differ in width ($widths): $block"
   [ "$(printf '%s\n' "$block" | grep -c '│')" -ge 6 ] || fail "too few summary rows: $block"
-  printf '%s\n' "$block" | grep -q "MB/s" || fail "no MB/s row: $block"
+  # Where the disk probe produced a number, the unit must sit inside the
+  # padded cell (pre-fix the " MB/s" suffix pushed the right border out, so
+  # the width check above already fails there). When the probe degrades to
+  # N/A (e.g. the Bash 3.2 compat container) no MB/s row exists and the
+  # alignment check above still covers the N/A rows.
+  if printf '%s\n' "$block" | grep -qE '^  │ Disk (Write|Read) \([0-9]+MB\) +│ [0-9]'; then
+    printf '%s\n' "$block" | grep -q "MB/s" || fail "numeric disk row lost its MB/s unit: $block"
+  fi
 }
 
 @test "benchmark header risk wording agrees with the [LOW] modifies badge (#292 diagnose-bench-14)" {
