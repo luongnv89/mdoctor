@@ -9,6 +9,8 @@
 #   clean-safety-8 — the report-only downloads module lists each large
 #     file with its size, a total, an explicit empty state, and says when
 #     --force has no effect.
+# Issue #302 — the dev_caches force pre-flight preview line pluralizes
+#   "1 dir" / "N dirs" for the stale node_modules count.
 
 load 'helpers/assert'
 load 'helpers/fixture'
@@ -72,6 +74,22 @@ _stale_node_modules() {
   _stale_node_modules "$H/proj/web"
   HOME="$H" ./mdoctor clean -m dev_caches --force --yes </dev/null >"$H/nm_force.out" 2>&1
   assert_contains "$H/nm_force.out" "Stale node_modules removed: 2 directories,"
+}
+
+@test "dev_caches node_modules preview line: 1 dir, N dirs, 0 dirs (issue #302)" {
+  printf 'INCLUDE_PATH=~/proj\n' >"$MDOCTOR_CLEANUP_SCOPE_FILE"
+  _stale_node_modules "$H/proj/app"
+  HOME="$H" ./mdoctor clean -m dev_caches --force --yes </dev/null >"$H/nm_prev_one.out" 2>&1
+  assert_contains "$H/nm_prev_one.out" "Stale node_modules (>30d): 1 dir (~"
+  assert_not_contains "$H/nm_prev_one.out" "1 dirs"
+
+  _stale_node_modules "$H/proj/app"
+  _stale_node_modules "$H/proj/web"
+  HOME="$H" ./mdoctor clean -m dev_caches --force --yes </dev/null >"$H/nm_prev_two.out" 2>&1
+  assert_contains "$H/nm_prev_two.out" "Stale node_modules (>30d): 2 dirs (~"
+
+  HOME="$H" ./mdoctor clean -m dev_caches --force --yes </dev/null >"$H/nm_prev_zero.out" 2>&1
+  assert_contains "$H/nm_prev_zero.out" "Stale node_modules (>30d): 0 dirs (~"
 }
 
 @test "downloads lists sizes, a total and says --force has no effect" {
