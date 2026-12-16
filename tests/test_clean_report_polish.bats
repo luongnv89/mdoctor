@@ -78,18 +78,19 @@ _stale_node_modules() {
   printf 'INCLUDE_PATH=~/proj\n' >"$MDOCTOR_CLEANUP_SCOPE_FILE"
   mkdir -p "$H/proj"
   # Refuse at the confirmation gate: the pre-flight prints, nothing runs.
-  HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview0.out" 2>&1 || true
+  # env -u keeps an inherited MDOCTOR_ASSUME_YES from bypassing the gate.
+  env -u MDOCTOR_ASSUME_YES HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview0.out" 2>&1 || true
   assert_contains "$H/nm_preview0.out" "Stale node_modules (>"
   assert_contains "$H/nm_preview0.out" ": 0 dirs (~"
 
   _stale_node_modules "$H/proj/app"
-  HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview1.out" 2>&1 || true
+  env -u MDOCTOR_ASSUME_YES HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview1.out" 2>&1 || true
   assert_contains "$H/nm_preview1.out" ": 1 dir (~"
   assert_not_contains "$H/nm_preview1.out" "1 dirs"
   [ -d "$H/proj/app/node_modules" ] || fail "refused pre-flight removed node_modules"
 
   _stale_node_modules "$H/proj/web"
-  HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview2.out" 2>&1 || true
+  env -u MDOCTOR_ASSUME_YES HOME="$H" ./mdoctor clean --force -m dev_caches </dev/null >"$H/nm_preview2.out" 2>&1 || true
   assert_contains "$H/nm_preview2.out" ": 2 dirs (~"
 }
 
