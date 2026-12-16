@@ -345,7 +345,7 @@ mdoctor check</pre>
       <tbody>
         <tr><td>mdoctor check</td><td><span class="badge">SAFE</span></td><td>Full audit, changes nothing</td></tr>
         <tr><td>mdoctor clean</td><td><span class="badge">HIGH</span></td><td>Dry-run preview; deletes only with --force + y</td></tr>
-        <tr><td>mdoctor fix &lt;target&gt;</td><td><span class="badge">MED</span></td><td>Prints fix commands with [DRY RUN]</td></tr>
+        <tr><td>mdoctor fix &lt;target&gt;</td><td><span class="badge">SAFE</span></td><td>Prints fix commands with [DRY RUN]</td></tr>
         <tr><td>mdoctor diagnose</td><td><span class="badge">SAFE</span></td><td>Active performance probes, prints remedies</td></tr>
         <tr><td>mdoctor benchmark</td><td><span class="badge">LOW</span></td><td>Disk, DNS, HTTPS, CPU gzip tests</td></tr>
       </tbody>
@@ -387,7 +387,7 @@ mdoctor check</pre>
     <h2 class="title">Answers before you install</h2>
     <div style="margin-top:24px">
       <details class="faq" open><summary>Does mdoctor change anything when I run check?</summary><p>No. All check modules are [SAFE] and read-only. Reports go to /tmp and score history stays in your home directory.</p></details>
-      <details class="faq"><summary>How do I avoid accidental deletion?</summary><p>Stay on the default: mdoctor clean runs in dry-run and lists what would go. Deletion needs --force plus an explicit y, or MDOCTOR_ASSUME_YES=true for scripts. Piping from a non-tty without that variable refuses outright.</p></details>
+      <details class="faq"><summary>How do I avoid accidental deletion?</summary><p>Stay on the default: mdoctor clean runs in dry-run and lists what would go. Deletion needs --force plus an explicit y, or MDOCTOR_ASSUME_YES=true for scripts. Piping from a non-tty without that variable refuses outright. Passing --dry-run and --force together is rejected — use one or the other.</p></details>
       <details class="faq"><summary>Which systems are supported?</summary><p>macOS, Debian-family Linux (Ubuntu, Pop!_OS, Mint, Raspbian) and Arch-family Linux (Omarchy, Arch, EndeavourOS, Manjaro, CachyOS). Modules gate on lib/platform.sh predicates, never on raw uname checks.</p></details>
       <details class="faq"><summary>What does it need installed?</summary><p>Bash 3.2 or newer, git on Linux for install, and standard system tools. No vendored dependencies and no build step.</p></details>
       <details class="faq"><summary>Can I target one thing instead of everything?</summary><p>Yes. mdoctor check -m battery, mdoctor clean -m trash, mdoctor clean -m reclaim, mdoctor fix dns, and mdoctor list for the live module set on your OS. Add --no-color for plain output.</p></details>
