@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
 
+### Fixed
+- The landing page no longer scrolls sideways on phones: the long `git clone` command in the install card wraps instead of widening the page (#313)
+
 ## [5.0.0] - 2026-12-22
 
 ### Added
