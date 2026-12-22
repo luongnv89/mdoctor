@@ -227,6 +227,25 @@ _sets_for() {
   printf '%s\n' "$out" | grep -q "/usr/share.*outside the allowed deletion roots" || fail "$out"
 }
 
+@test "crash directories that are all out of scope are each a failed target" {
+  local out dir
+  mkdir -p "$TMPHOME/Documents" "$TMPHOME/Desktop"
+  # The engine's own fallback runs too: it must have nothing to add.
+  out="$(_force_shell '
+    platform_crash_dirs() { printf "%s\n" "$HOME/Documents" "$HOME/Desktop"; }
+    _MDOCTOR_CONTEXT_READY=true; DAYS_OLD=30
+    source cleanups/crash_reports.sh
+    rc=0; clean_crash_reports || rc=$?; echo "rc=$rc"
+    safety_record_module_failure crash_reports "$rc" 0
+    safety_print_run_summary')"
+  printf '%s\n' "$out" | grep -qx "rc=22" || fail "$out"
+  printf '%s\n' "$out" | grep -q "Failed targets (2):" || fail "$out"
+  for dir in Documents Desktop; do
+    printf '%s\n' "$out" | grep -q "  - $TMPHOME/$dir — PROTECTED_TARGET: " || fail "$dir not named: $out"
+  done
+  case "$out" in *"Skipped targets"*|*"then retry"*) fail "$out" ;; esac
+}
+
 @test "a module that fails without naming a target is itself listed with a fix" {
   local out
   out="$(_force_shell "safety_record_module_failure downloads 1 0; safety_record_module_failure logs 24 1
