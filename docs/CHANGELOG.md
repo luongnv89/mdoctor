@@ -6,15 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-22
+
 ### Added
-- Every clean run ends with a summary of the modules cleaned (previewed in dry-run) and their change counts, then each failed operation with its reason and a `Fix:` line giving what to check and the command to run by hand. Failed external commands (`apt-get`, `docker`, `brew`, `git worktree remove`, …) are now listed there too, including the ones whose failure used to be ignored; a failed command no longer counts as a change
+- A full `mdoctor clean` ends with a summary of the modules cleaned (previewed in dry-run) and their change counts, and `clean -i` names the modules cleaned. Every run, `-m` included, then lists each failed operation with its reason and a `Fix:` line giving what to check and the command to run by hand. Failed external commands (`apt-get`, `docker`, `brew`, `git worktree remove`, …) are now listed there too, including the ones whose failure used to be ignored; a failed command no longer counts as a change (#306)
 
 ### Changed
-- **Breaking:** a full `mdoctor clean` runs every registered cleanup module; `browser`, `worktrees`, `reclaim` and the report-only `downloads` used to need `-m`. `mdoctor clean --force` therefore also removes git worktrees that are safe to delete (clean, unlocked, inactive for 7 days; branches kept), stopped or never-started Docker containers and unused images, all named in the pre-flight before the confirmation. Keep a worktree with the cleanup whitelist or `git worktree lock`; `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone
-- `browser` caches skipped because the browser is running are listed under "Skipped targets"
+- **Breaking:** a full `mdoctor clean` runs every registered cleanup module; `browser`, `worktrees`, `reclaim` and the report-only `downloads` used to need `-m`. `mdoctor clean --force` therefore also removes git worktrees that are safe to delete (clean, unlocked, inactive for 7 days; branches kept), stopped or never-started Docker containers and the images only they used (images without any container were already pruned), all named in the pre-flight before the confirmation. Keep a worktree with the cleanup whitelist or `git worktree lock`; `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone (#306)
+- `browser` caches skipped because the browser is running are listed under "Skipped targets" (#306)
 
 ### Fixed
-- `mdoctor clean --force` on macOS no longer lists `/Library/Logs/DiagnosticReports` under "Failed targets": mdoctor never deletes from that system directory, so it is now listed under "Skipped targets"
+- `crash_reports` on macOS no longer lists `/Library/Logs/DiagnosticReports`, which mdoctor never deletes from, under "Failed targets" when `~/Library/Logs/DiagnosticReports` exists: it is now under "Skipped targets", in dry runs too. When every crash directory on the machine is out of scope, a forced run still fails (exit 22) and names each one under "Failed targets" (#307)
 
 ## [4.0.1] - 2026-12-16
 
