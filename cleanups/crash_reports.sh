@@ -19,7 +19,7 @@ clean_crash_reports() {
   local days="${DAYS_OLD:-30}"
   header "Cleaning crash reports older than ${days} days"
 
-  local rc=0 blocked=0 attempted=0
+  local rc=0 blocked=0 attempted=0 blocked_dirs=""
   local dir
   while IFS= read -r dir; do
     if [ ! -d "$dir" ]; then
@@ -32,8 +32,11 @@ clean_crash_reports() {
     # instead of attempting deletion. Existence-gated: a missing dir is
     # simply nothing to clean, but an existing dir we may not touch is a
     # blocked target that must surface, never silent success (Task 9.3).
-    if ! validate_deletion_path "$dir" >/dev/null 2>&1; then
+    # The probe runs in a subshell: a rejected path is recorded as a failed
+    # target, and whether this one is a skip is known only after the loop.
+    if ! (validate_deletion_path "$dir") >/dev/null 2>&1; then
       log "Skipping out-of-scope directory: ${dir} — outside the allowed deletion roots."
+      blocked_dirs="${blocked_dirs}${dir}"$'\n'
       blocked=$((blocked + 1))
       continue
     fi
@@ -67,6 +70,16 @@ clean_crash_reports() {
   # Dry-run maps every block to an expected skip (Task 9.3 case); force
   # mode propagates, so the message below only fires on real failures.
   rc="$(handle_cleanup_rc "$rc")"
+  # A blocked dir is an expected skip, unless a forced run had none in
+  # scope: then each one is the reason the module fails.
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ "$attempted" -eq 0 ] && [ "$rc" -ne 0 ]; then
+      safety_record_failure "$rc" "$dir" "outside the allowed deletion roots"
+    else
+      safety_record_skip "$dir" "outside the allowed deletion roots"
+    fi
+  done <<< "$blocked_dirs"
   if [ "$rc" -eq "$MDOCTOR_SAFE_ERR_PROTECTED_TARGET" ]; then
     log "Module 'crash_reports' blocked: every crash directory is outside the allowed deletion roots — nothing was cleaned."
   elif [ "$rc" -ne 0 ]; then

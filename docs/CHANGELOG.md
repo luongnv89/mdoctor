@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** a full `mdoctor clean` runs every registered cleanup module; `browser`, `worktrees`, `reclaim` and the report-only `downloads` used to need `-m`. `mdoctor clean --force` therefore also removes git worktrees that are safe to delete (clean, unlocked, inactive for 7 days; branches kept), stopped or never-started Docker containers and unused images, all named in the pre-flight before the confirmation. Keep a worktree with the cleanup whitelist or `git worktree lock`; `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone
 - `browser` caches skipped because the browser is running are listed under "Skipped targets"
 
+### Fixed
+- `mdoctor clean --force` on macOS no longer lists `/Library/Logs/DiagnosticReports` under "Failed targets": mdoctor never deletes from that system directory, so it is now listed under "Skipped targets"
+
 ## [4.0.1] - 2026-12-16
 
 ### Added
