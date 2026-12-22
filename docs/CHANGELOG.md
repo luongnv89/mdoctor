@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
 
+### Fixed
+- `mdoctor update` names an invalid `MDOCTOR_UPDATE_REMOTE` (such as a URL) before it checks for a git checkout, so the update URL test also passes from a git worktree (#314)
+
 ## [5.0.0] - 2026-12-22
 
 ### Added
