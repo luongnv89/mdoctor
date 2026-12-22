@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
+
 ## [5.0.0] - 2026-12-22
 
 ### Added

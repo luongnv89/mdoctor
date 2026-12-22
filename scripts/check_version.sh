@@ -7,6 +7,9 @@
 #   2. no literal fallback in lib/json.sh (unset emits null, never a number)
 #   3. docs/CHANGELOG.md entry (## [X]) — the authoritative changelog
 #   4. docs/DEPLOYMENT.md worked example (git tag -a vX)
+#   5. site/index.html: every release-version span, every release link
+#      around one, and at least one link to the vX release (the landing
+#      page's current version and changelog)
 #
 # RELEASE_NOTES.md is a pointer to docs/CHANGELOG.md and GitHub Releases
 # (Task 13.6): it carries no version literals and is intentionally not a
@@ -63,6 +66,21 @@ if grep -qF "git tag -a v$VERSION" docs/DEPLOYMENT.md 2>/dev/null; then
   echo "check_version: docs/DEPLOYMENT.md example tags v$VERSION."
 else
   fail "docs/DEPLOYMENT.md lacks worked example 'git tag -a v$VERSION'."
+fi
+
+# 5. Landing page.
+site_versions="$(grep -oE 'class="release-version">[^<]*<' site/index.html 2>/dev/null \
+  | sed 's/^[^>]*>//; s/<$//' | sort -u)"
+# Links wrapping a release-version span: in-page anchors are fine, any
+# other target must be this release. Older-release links carry no span.
+site_stale_links="$(grep -oE '<a [^>]*>[^<]*<span class="release-version">' site/index.html 2>/dev/null \
+  | sed 's/^.*href="\([^"]*\)".*$/\1/' \
+  | grep -v '^#' | grep -vE "/releases/tag/v${VERSION//./\\.}\$" | sort -u)"
+if [ "$site_versions" = "v$VERSION" ] && [ -z "$site_stale_links" ] \
+  && grep -qF "releases/tag/v$VERSION\"" site/index.html; then
+  echo "check_version: site/index.html shows v$VERSION."
+else
+  fail "site/index.html must show and link v$VERSION (found: ${site_versions:-none}; stale links: ${site_stale_links:-none})."
 fi
 
 if [ "$failures" -gt 0 ]; then
