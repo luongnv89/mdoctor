@@ -26,7 +26,8 @@
 #    for the plan and the pointer no longer read as a live roadmap /
 #    highlights document.
 #
-# Read-only: asserts on repository files, touches nothing.
+# Asserts on repository files read-only; the landing-page failure cases
+# edit a copy under BATS_TEST_TMPDIR.
 
 load 'helpers/assert'
 
@@ -50,6 +51,40 @@ _release_section() {
 # BASENAME (e.g. docs/LINUX_DEBIAN_PLAN.md).
 _index_entry() {
   grep -F "]($1)" "$README"
+}
+
+# _site_fixture — copy the files check_version.sh reads into FIXTURE and
+# set VERSION to the shipped version.
+_site_fixture() {
+  local f
+  FIXTURE="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$FIXTURE/scripts" "$FIXTURE/lib" "$FIXTURE/docs" "$FIXTURE/site"
+  for f in mdoctor scripts/check_version.sh lib/json.sh docs/CHANGELOG.md \
+    docs/DEPLOYMENT.md site/index.html; do
+    cp "$ROOT_DIR/$f" "$FIXTURE/$f"
+  done
+  VERSION="$(sed -n 's/^MDOCTOR_VERSION="\(.*\)"/\1/p' "$FIXTURE/mdoctor")"
+}
+
+# _edit_site SED_EXPR — apply SED_EXPR to the fixture's landing page and
+# require that it changed something.
+_edit_site() {
+  sed "$1" "$FIXTURE/site/index.html" > "$FIXTURE/site/new.html"
+  if cmp -s "$FIXTURE/site/index.html" "$FIXTURE/site/new.html"; then
+    fail "edit changed nothing in site/index.html: $1"
+  fi
+  mv "$FIXTURE/site/new.html" "$FIXTURE/site/index.html"
+}
+
+# _assert_site_rejected — check_version.sh exits 1 on the fixture and
+# the landing page is the only site it names.
+_assert_site_rejected() {
+  run bash "$FIXTURE/scripts/check_version.sh"
+  [ "$status" -eq 1 ] || fail "expected exit 1, got $status: $output"
+  [[ "$output" == *"FAIL: site/index.html must show and link v$VERSION"* ]] \
+    || fail "no site/index.html failure message: $output"
+  [[ "$output" == *"check_version: 1 site(s) disagree"* ]] \
+    || fail "expected only the landing page to fail: $output"
 }
 
 @test "DEPLOYMENT declares docs/CHANGELOG.md the authoritative changelog" {
@@ -112,6 +147,38 @@ _index_entry() {
   # example and landing page all agree on the shipped version).
   "$CHECK_VERSION" >/dev/null 2>&1 \
     || fail "check_version.sh does not exit 0 on the current tree"
+}
+
+@test "check_version.sh accepts an unmodified copy of the landing page" {
+  _site_fixture
+  run bash "$FIXTURE/scripts/check_version.sh"
+  [ "$status" -eq 0 ] || fail "unmodified copy rejected: $output"
+}
+
+@test "check_version.sh rejects one stale release-version span" {
+  _site_fixture
+  _edit_site "/href=\"#changelog\"/s/>v$VERSION</>v0.0.1</"
+  _assert_site_rejected
+}
+
+@test "check_version.sh rejects a landing page with no release-version span" {
+  _site_fixture
+  _edit_site 's/ class="release-version"//'
+  _assert_site_rejected
+}
+
+@test "check_version.sh rejects a landing page with no current release link" {
+  _site_fixture
+  _edit_site "s|href=\"[^\"]*/releases/tag/v$VERSION\"|href=\"#changelog\"|"
+  _assert_site_rejected
+}
+
+@test "check_version.sh rejects a stale footer link beside a current one" {
+  _site_fixture
+  _edit_site "/MIT licensed ·/s|releases/tag/v$VERSION|releases/tag/v0.0.1|"
+  _assert_site_rejected
+  [[ "$output" == *"releases/tag/v0.0.1"* ]] \
+    || fail "stale link not named: $output"
 }
 
 @test "release checklist enumerates every file a release touches" {
