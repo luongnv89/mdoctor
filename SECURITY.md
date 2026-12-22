@@ -5,14 +5,14 @@
 Only the **latest release tag** receives security fixes. `install.sh`
 and `mdoctor update` (stable channel) both pin installs to the newest
 annotated `vX.Y.Z` tag — so "supported" means whatever
-`git tag -l 'v*.*.*'` sorts last, currently the v3.x line. Older tags
-(including the v1.x and v2.x majors) are unsupported; move to the
+`git tag -l 'v*.*.*'` sorts last. Older tags
+(including every earlier major) are unsupported; move to the
 latest tag with `mdoctor update`.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| Latest `vX.Y.Z` release tag (v3.x line) | :white_check_mark: |
-| Older release tags (v2.x, v1.x) and untagged commits | :x: |
+| Latest `vX.Y.Z` release tag | :white_check_mark: |
+| Older release tags and untagged commits | :x: |
 
 ## Threat Model
 
@@ -21,9 +21,11 @@ surfaces an attacker or a bug could turn against the user (the full
 defensive model is documented in [docs/SAFETY.md](docs/SAFETY.md)):
 
 - **Destructive deletions** — `mdoctor clean --force` (`cleanup.sh`)
-  routes removals through the `lib/safety.sh` validators (allowed
+  routes path deletions through the `lib/safety.sh` validators (allowed
   deletion roots, traversal and symlink checks, the cleanup whitelist).
-  A bypass that deletes outside those roots is in scope.
+  A bypass that deletes outside those roots is in scope. Git worktrees,
+  Docker data and system packages are removed by their own tools
+  instead, under the rules in [docs/SAFETY.md](docs/SAFETY.md).
 - **Installer privileges** — `install.sh` clones into
   `MDOCTOR_INSTALL_DIR`, can `rm -rf` a corrupt install dir, and writes
   the `/usr/local/bin` symlink (via `sudo` when the directory is

@@ -166,7 +166,7 @@ _us_from_seconds() {
   local t="$TEST_BASE/version"
   mkdir -p "$t"
   _run_stubbed "$t/out.txt" "$t/log" "$ROOT_DIR/mdoctor" version
-  assert_contains "$t/out.txt" "mdoctor 4.0.1"
+  assert_contains "$t/out.txt" "mdoctor 5.0.0"
   local gitc
   gitc="$(_stub_count git "$t/log")"
   [ "$gitc" -le 1 ] || fail "mdoctor version ran git $gitc times (want <=1)"
@@ -277,9 +277,10 @@ EOF
 @test "spinner: per-status-line cost under 0.3 ms over 150 lines" {
   local t="$TEST_BASE/timing"
   mkdir -p "$t"
-  # Three timed runs land in times.txt via the block's stderr redirect;
+  # The timed runs land in times.txt via the block's stderr redirect;
   # spinner frames and status lines stay on stdout (-> /dev/null), so the
-  # file holds exactly: echo-baseline, run1, run2.
+  # file holds exactly: echo-baseline, then five runs. The fastest run
+  # counts: noise on a shared runner only ever adds time (issue #309).
   MDOCTOR_SPINNER_FORCE=1 bash -c '
     source "'"$ROOT_DIR"'/lib/common.sh"
     source "'"$ROOT_DIR"'/lib/logging.sh"
@@ -287,20 +288,20 @@ EOF
     TIMEFORMAT=%R
     { time for i in $(seq 150); do echo "x" >/dev/null; done; } 2>>"$1"
     progress_start "t" >/dev/null 2>&1
-    { time for i in $(seq 150); do status_info "l" >/dev/null 2>&1; done; } 2>>"$1"
-    { time for i in $(seq 150); do status_info "l" >/dev/null 2>&1; done; } 2>>"$1"
+    for run in 1 2 3 4 5; do
+      { time for i in $(seq 150); do status_info "l" >/dev/null 2>&1; done; } 2>>"$1"
+    done
     progress_stop
   ' _ "$t/times.txt" >/dev/null 2>&1
 
-  local base_s run1_s run2_s
-  base_s="$(sed -n '1p' "$t/times.txt")"
-  run1_s="$(sed -n '2p' "$t/times.txt")"
-  run2_s="$(sed -n '3p' "$t/times.txt")"
-  local base_us run1_us run2_us best_us
-  base_us="$(_us_from_seconds "$base_s")"
-  run1_us="$(_us_from_seconds "$run1_s")"
-  run2_us="$(_us_from_seconds "$run2_s")"
-  best_us="$run1_us"; [ "$run2_us" -lt "$best_us" ] && best_us="$run2_us"
+  local base_us run_us best_us="" runs=0 line
+  base_us="$(_us_from_seconds "$(sed -n '1p' "$t/times.txt")")"
+  while IFS= read -r line; do
+    run_us="$(_us_from_seconds "$line")"
+    runs=$((runs + 1))
+    if [ -z "$best_us" ] || [ "$run_us" -lt "$best_us" ]; then best_us="$run_us"; fi
+  done < <(sed '1d' "$t/times.txt")
+  [ "$runs" -eq 5 ] || fail "expected 5 timed runs, got $runs: $(cat "$t/times.txt")"
   local per_line_us=$(( best_us / 150 ))
   local base_per_line_us=$(( base_us / 150 ))
 

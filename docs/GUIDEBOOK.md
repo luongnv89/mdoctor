@@ -222,7 +222,7 @@ Heavier operations (both platforms): `mdoctor benchmark` runs disk, network and 
 
 **Preview before deleting** — `mdoctor clean` runs in dry-run mode by default on both platforms. Review the output, then re-run with `--force` to actually delete.
 
-**Change the age threshold** — Cleanup modules each ship their own documented default (7 days for logs/downloads, 30 for crash_reports and the macOS only `xcode` module, 90 for the macOS only `ios_backups` module). Override every module at once with:
+**Change the age threshold** — Cleanup modules each ship their own documented default (7 days for logs/downloads/worktrees, 30 for crash_reports and the macOS only `xcode` module, 90 for the macOS only `ios_backups` module). Override every module at once with:
 
 ```bash
 DAYS_OLD_OVERRIDE=14 mdoctor clean --force        # Override all module age thresholds

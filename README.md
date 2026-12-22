@@ -407,7 +407,7 @@ mdoctor update
 
 ## Configuration
 
-Override cleanup age thresholds (per-module defaults: 7 for logs/downloads, 30 for crash_reports/xcode, 90 for ios_backups):
+Override cleanup age thresholds (per-module defaults: 7 for logs/downloads/worktrees, 30 for crash_reports/xcode, 90 for ios_backups):
 
 ```bash
 DAYS_OLD_OVERRIDE=14 mdoctor clean --force
@@ -420,7 +420,7 @@ Cleanup whitelist path override:
 MDOCTOR_CLEANUP_WHITELIST_FILE="$HOME/.config/mdoctor/cleanup_whitelist" mdoctor clean
 ```
 
-Cleanup scope path override (dev_caches stale `node_modules` scan):
+Cleanup scope path override (dev_caches stale `node_modules` scan and the `worktrees` repo scan):
 
 ```bash
 MDOCTOR_CLEANUP_SCOPE_FILE="$HOME/.config/mdoctor/cleanup_scope.conf" mdoctor clean -m dev_caches
@@ -430,6 +430,7 @@ Docker and simulator tiers (`dev_caches` / `xcode`):
 
 ```bash
 MDOCTOR_DOCKER_SAFE_PRUNE=false mdoctor clean -m dev_caches --force    # skip docker builder/image prune (on by default, never volumes)
+MDOCTOR_DOCKER_SAFE_PRUNE=false mdoctor clean --force                  # full clean: also keep stopped containers and unused images (reclaim)
 MDOCTOR_ALLOW_DOCKER_PRUNE=true mdoctor clean -m dev_caches --force    # also docker system prune -af --volumes (deletes named volumes)
 MDOCTOR_ALLOW_SIMULATOR_PRUNE=true mdoctor clean -m xcode --force      # remove simulators on older runtimes (listed only by default)
 ```
