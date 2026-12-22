@@ -62,11 +62,11 @@ run_wt() {
   HOME="$TMPHOME" MDOCTOR_ASSUME_YES=true ./mdoctor clean -m worktrees "$@" >"$TMPHOME/out" 2>&1
 }
 
-@test "worktrees is a registered cleanup module, excluded from the full run" {
+@test "worktrees is a registered cleanup module, part of the full run" {
   HOME="$TMPHOME" ./mdoctor clean --help >"$TMPHOME/help" 2>&1
   assert_contains "$TMPHOME/help" "worktrees"
   run grep -E '^[[:space:]]*CLEANUP_STEPS.*worktrees' cleanup.sh
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 0 ]
 }
 
 @test "dry-run lists a clean inactive worktree but removes nothing" {

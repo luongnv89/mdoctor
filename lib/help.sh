@@ -132,7 +132,9 @@ usage_clean() {
   echo "Usage: mdoctor clean [options]"
   echo
   echo "Run system cleanup. Default is dry-run mode (shows what would"
-  echo "be deleted without actually removing anything)."
+  echo "be deleted without actually removing anything). Without -m or -i it"
+  echo "runs every module below, including git worktrees that are safe to"
+  echo "delete and stopped Docker containers; --force removes them."
   echo
   echo "Options:"
   echo "  -n, --dry-run         Preview only (the default; nothing is deleted)"
@@ -160,7 +162,7 @@ usage_clean() {
   echo "  DAYS_OLD_NODE_MODULES=N          Override stale node_modules threshold (default: 30)"
   echo "  MDOCTOR_WORKTREE_SCAN_DEPTH=N    Repo search depth under scope roots for worktrees/reclaim (default: 4)"
   echo "  MDOCTOR_ASSUME_YES=true          Skip the --force confirmation (same as --yes)"
-  echo "  MDOCTOR_DOCKER_SAFE_PRUNE=false  Skip dev_caches' docker builder/image prune (default: on; never volumes)"
+  echo "  MDOCTOR_DOCKER_SAFE_PRUNE=false  Full clean and dev_caches: leave Docker build cache, images and stopped containers alone"
   echo "  MDOCTOR_ALLOW_DOCKER_PRUNE=true  Also run docker system prune -af --volumes (deletes named volumes)"
   # xcode is macOS-only: Linux help must never name it (module-list parity).
   if is_macos; then

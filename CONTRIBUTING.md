@@ -205,23 +205,28 @@ clean_your_cache() {
    `mdoctor clean -m yourcleanup` plus the `--interactive` picker
    resolve the function through the registry — no dispatch case to edit.
 
-3. To include a destructive module in a full `mdoctor clean` run, wire
-   it into `cleanup.sh` in three spots, all inside the matching
-   platform conditional:
+3. A full `mdoctor clean` runs every registered cleanup module
+   (`tests/test_clean_all_modules.bats` compares the two lists), so wire
+   it into `cleanup.sh` in three spots, all inside the matching platform
+   conditional:
 
    - `source "${SCRIPT_DIR}/cleanups/yourcleanup.sh"` next to the other
      `cleanups/` sources
-   - a `step "..."` + `clean_your_cache || _cleanup_rc=$?` pair in
-     `main()`
+   - a `step "..."` + `_cleanup_run_module yourcleanup clean_your_cache`
+     pair in `main()`
    - add the module name to `CLEANUP_STEPS` — the hand-maintained
      list of modules the full run executes, with platform-gated `+=`
      entries (`if is_macos` / `if is_linux`); `STEP_TOTAL` derives
      from the list, so add the module only under the gate(s) it runs
      in and keep it mirrored with the `main()` step calls
 
-   A report-only module (`SAFE`, like `downloads`) skips all three: the
-   engine neither sources it nor counts it — it only ever runs via
-   `mdoctor clean -m`.
+   A report-only module (`SAFE`, like `downloads`) passes `report-only`
+   as the third argument of `_cleanup_run_module`, and stays out of the
+   destructive pre-flight.
+
+   A failure reaches the end-of-run summary with a suggested manual fix
+   on its own when it goes through `lib/safety.sh` or `run_cmd_args`. For
+   a new external command, add its advice to `safety_command_fix`.
 
 4. For a destructive module, also add a `case` arm in
    `cmd_clean_preflight_summary_module` (in `mdoctor`) listing its

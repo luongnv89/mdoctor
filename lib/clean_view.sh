@@ -22,10 +22,10 @@ if ! declare -f check_view_pointer >/dev/null 2>&1; then
 fi
 
 # Per-module rows: name, changes, failed targets, skipped targets, exit
-# code. Failed/skipped come from the safety ledger (lib/safety.sh), the
+# code, note ("report-only" for a module that never deletes). Failed/skipped come from the safety ledger (lib/safety.sh), the
 # record of real outcomes — not from console lines, which a module may
 # discard (a validation pre-check run with its output to /dev/null).
-_CV_MODS=() _CV_ACT=() _CV_FAIL=() _CV_SKIP=() _CV_RC=()
+_CV_MODS=() _CV_ACT=() _CV_FAIL=() _CV_SKIP=() _CV_RC=() _CV_NOTE=()
 _CV_A0=0 _CV_F0=0 _CV_S0=0
 
 # _clean_view_ledger — FAIL and SKIP record counts, into _CV_LF / _CV_LS.
@@ -105,7 +105,7 @@ clean_view_mod_begin() {
   return 0
 }
 
-# clean_view_mod_end NAME RC — record the module's deltas.
+# clean_view_mod_end NAME RC [NOTE] — record the module's deltas.
 clean_view_mod_end() {
   local i=${#_CV_MODS[@]}
   _CV_MODS[$i]="$1"
@@ -114,7 +114,51 @@ clean_view_mod_end() {
   _CV_FAIL[$i]=$(( _CV_LF - _CV_F0 ))
   _CV_SKIP[$i]=$(( _CV_LS - _CV_S0 ))
   _CV_RC[$i]="${2:-0}"
+  _CV_NOTE[$i]="${3-}"
   _CV_WARN[$i]=$(( ${WARN_COUNT:-0} - ${_CV_W0:-0} ))
+  return 0
+}
+
+# clean_view_modules_plain MODE — the plain-output counterpart of the
+# per-module table: which modules were cleaned (previewed in dry-run) with
+# their change count, then the ones with failures.
+clean_view_modules_plain() {
+  local mode="$1" n=${#_CV_MODS[@]} i line verb="cleaned" unit="change(s)"
+  local ok="" bad="" n_ok=0 n_bad=0
+  if [ "$mode" != force ]; then
+    verb="previewed"
+    unit="change(s) would apply"
+  fi
+  for (( i = 0; i < n; i++ )); do
+    if [ "${_CV_NOTE[$i]}" = report-only ]; then
+      line="report only, never deletes"
+    elif [ "${_CV_ACT[$i]}" -gt 0 ]; then
+      line="${_CV_ACT[$i]} ${unit}"
+    elif [ "${_CV_FAIL[$i]}" -gt 0 ] || [ "${_CV_RC[$i]}" -ne 0 ]; then
+      line="nothing changed"
+    else
+      line="nothing to clean"
+    fi
+    [ "${_CV_FAIL[$i]}" -gt 0 ] && line="${line}, ${_CV_FAIL[$i]} failed"
+    [ "${_CV_SKIP[$i]}" -gt 0 ] && line="${line}, ${_CV_SKIP[$i]} skipped"
+    line="  - ${_CV_MODS[$i]}: ${line}"
+    if [ "${_CV_RC[$i]}" -ne 0 ] || [ "${_CV_FAIL[$i]}" -gt 0 ]; then
+      n_bad=$((n_bad + 1))
+      bad="${bad}${line}"$'\n'
+    else
+      n_ok=$((n_ok + 1))
+      ok="${ok}${line}"$'\n'
+    fi
+  done
+  log "Modules ${verb} (${n_ok} of ${n}):"
+  while IFS= read -r line; do
+    [ -z "$line" ] || log "$line"
+  done <<< "$ok"
+  [ "$n_bad" -gt 0 ] || return 0
+  log "Modules with failures (${n_bad} of ${n}, fixes listed below):"
+  while IFS= read -r line; do
+    [ -z "$line" ] || log "$line"
+  done <<< "$bad"
   return 0
 }
 
@@ -181,6 +225,8 @@ clean_view_summary() {
       elif [ "$kind" = fix ] && [ "${_CV_ACT[$i]}" -eq 0 ] && [ "${_CV_WARN[$i]:-0}" -gt 0 ]; then
         # A fix target that warned and previewed nothing did nothing.
         st="${g_warn} skipped"
+      elif [ "${_CV_NOTE[$i]:-}" = report-only ]; then
+        st="${g_ok} report only"
       else
         st="${g_ok} ok"
       fi
@@ -229,7 +275,7 @@ clean_view_summary() {
     ui_kv "reclaim" "~$(human_readable_kb "$est") could be freed" "$lw"
   fi
   if [ "$fails" -gt 0 ] || [ "$skips" -gt 0 ]; then
-    ui_kv "targets" "${fails} failed${UI_G_SEP}${skips} skipped (listed above)" "$lw"
+    ui_kv "targets" "${fails} failed${UI_G_SEP}${skips} skipped (listed above$([ "$fails" -eq 0 ] || printf ', with fixes'))" "$lw"
   fi
   [ "$kind" = fix ] || _clean_view_disk_line "$lw"
   if [ -n "$failed" ]; then

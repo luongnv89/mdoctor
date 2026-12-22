@@ -3,10 +3,10 @@
 # cleanups/worktrees.sh
 # Scan for git worktrees and remove the ones that are safe to delete.
 #
-# Opt-in only: `mdoctor clean -m worktrees` (dry-run scan, the default) or
-# `mdoctor clean -m worktrees --force`. It is deliberately NOT part of the
-# engine's full-run CLEANUP_STEPS — a blanket `clean --force` must never
-# remove a developer's checkouts.
+# Part of every full run: `mdoctor clean` lists the worktrees that are safe
+# to delete, `mdoctor clean --force` removes them. On its own:
+# `mdoctor clean -m worktrees [--force]`. The rules below are what makes
+# that acceptable in a blanket run — anything in doubt is kept.
 #
 # Discovery: every git repository under the cleanup scope roots
 # (lib/cleanup_scope.sh — INCLUDE_PATH lines or the default project dirs)
@@ -324,6 +324,35 @@ worktree_scan_candidates() {
       printf '%s\t%s\t%s\t%s\t%s\n' "$a" "$c" "$w" "$l" "$r"
     done <<< "$out"
   done < <(_worktree_repo_dirs)
+}
+
+# worktree_preflight FORMAT — the worktree lines of a force-mode pre-flight
+# (`clean -m worktrees` and the full clean); FORMAT lays out LABEL and PATH
+# in the caller's columns. Sets WORKTREE_PREVIEW_KB to their total; call it
+# bare so the size cache reaches the caller's shell.
+WORKTREE_PREVIEW_KB=0
+worktree_preflight() {
+  local fmt="$1" action _common wt label _reason n=0
+  WORKTREE_PREVIEW_KB=0
+  while IFS=$'\t' read -r action _common wt label _reason; do
+    case "$action" in
+      remove)
+        preflight_size_path "$wt"
+        WORKTREE_PREVIEW_KB=$((WORKTREE_PREVIEW_KB + MDOCTOR_SIZE_ADD))
+        preflight_target_line "$wt" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "$fmt" "Worktree [${label}]" "$wt"
+        n=$((n + 1))
+        ;;
+      prune)
+        # shellcheck disable=SC2059 # FORMAT is the caller's layout, not data.
+        printf "$fmt" "Worktree [${label}]" "$wt"
+        printf ' (stale entry, git worktree prune)\n'
+        n=$((n + 1))
+        ;;
+    esac
+  done < <(worktree_scan_candidates)
+  [ "$n" -gt 0 ] || echo "  (no worktrees are safe to remove)"
+  echo "  Removal uses 'git worktree remove' (no --force); branches are kept."
+  return 0
 }
 
 clean_git_worktrees() {
