@@ -210,6 +210,23 @@ _sets_for() {
   case "$out" in *"install paccache"*) ;; *) fail "missing binary: $out" ;; esac
 }
 
+@test "an out-of-scope crash directory is a skip, not a failed target" {
+  # The macOS layout on any host: a per-user directory plus a system one
+  # outside the deletion roots.
+  local out
+  out="$(_force_shell '
+    platform_crash_dirs() { printf "%s\n" "$HOME/Library/Logs/DiagnosticReports" /usr/share; }
+    _MDOCTOR_CONTEXT_READY=true; DAYS_OLD=30
+    source cleanups/crash_reports.sh
+    clean_crash_reports; echo "rc=$?"
+    echo "failures=$(safety_ledger_failure_count)"
+    safety_print_run_summary')"
+  printf '%s\n' "$out" | grep -qx "rc=0" || fail "$out"
+  printf '%s\n' "$out" | grep -qx "failures=0" || fail "$out"
+  case "$out" in *"Failed targets"*) fail "skip listed as a failure: $out" ;; esac
+  printf '%s\n' "$out" | grep -q "/usr/share.*outside the allowed deletion roots" || fail "$out"
+}
+
 @test "a module that fails without naming a target is itself listed with a fix" {
   local out
   out="$(_force_shell "safety_record_module_failure downloads 1 0; safety_record_module_failure logs 24 1

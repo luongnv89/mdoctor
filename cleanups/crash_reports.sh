@@ -32,8 +32,11 @@ clean_crash_reports() {
     # instead of attempting deletion. Existence-gated: a missing dir is
     # simply nothing to clean, but an existing dir we may not touch is a
     # blocked target that must surface, never silent success (Task 9.3).
-    if ! validate_deletion_path "$dir" >/dev/null 2>&1; then
+    # The probe runs in a subshell: a rejected path is recorded as a failed
+    # target, and here it is an expected skip.
+    if ! (validate_deletion_path "$dir") >/dev/null 2>&1; then
       log "Skipping out-of-scope directory: ${dir} — outside the allowed deletion roots."
+      safety_record_skip "$dir" "outside the allowed deletion roots"
       blocked=$((blocked + 1))
       continue
     fi
