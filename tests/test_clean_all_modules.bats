@@ -26,6 +26,9 @@ setup() {
   TMPHOME="$(cd "$TMPHOME" && pwd -P)"
   fixture_trap_cleanup "$TMPHOME"
   mkdir -p "$TMPHOME/.config/mdoctor" "$TMPHOME/stubs" "$TMPHOME/Projects"
+  # macOS hosts have /Library/Logs/DiagnosticReports, which is out of scope.
+  # Without the per-user directory crash_reports is fully blocked (exit 22).
+  mkdir -p "$TMPHOME/Library/Logs/DiagnosticReports"
   printf '# empty whitelist for test\n' >"$TMPHOME/.config/mdoctor/cleanup_whitelist"
   STUB_LOG="$TMPHOME/stub.log"
   : >"$STUB_LOG"
