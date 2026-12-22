@@ -7,6 +7,8 @@
 #   2. no literal fallback in lib/json.sh (unset emits null, never a number)
 #   3. docs/CHANGELOG.md entry (## [X]) — the authoritative changelog
 #   4. docs/DEPLOYMENT.md worked example (git tag -a vX)
+#   5. site/index.html: every release-version span and a link to the
+#      vX release (the landing page's current version and changelog)
 #
 # RELEASE_NOTES.md is a pointer to docs/CHANGELOG.md and GitHub Releases
 # (Task 13.6): it carries no version literals and is intentionally not a
@@ -63,6 +65,16 @@ if grep -qF "git tag -a v$VERSION" docs/DEPLOYMENT.md 2>/dev/null; then
   echo "check_version: docs/DEPLOYMENT.md example tags v$VERSION."
 else
   fail "docs/DEPLOYMENT.md lacks worked example 'git tag -a v$VERSION'."
+fi
+
+# 5. Landing page.
+site_versions="$(grep -oE 'class="release-version">[^<]*<' site/index.html 2>/dev/null \
+  | sed 's/^[^>]*>//; s/<$//' | sort -u)"
+if [ "$site_versions" = "v$VERSION" ] \
+  && grep -qF "releases/tag/v$VERSION\"" site/index.html; then
+  echo "check_version: site/index.html shows v$VERSION."
+else
+  fail "site/index.html must show and link v$VERSION (found: ${site_versions:-none})."
 fi
 
 if [ "$failures" -gt 0 ]; then

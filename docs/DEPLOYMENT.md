@@ -120,6 +120,7 @@ per-release statistics it used to hand-maintain no longer exist.
 | `mdoctor` | Bump `MDOCTOR_VERSION` (manual — the one literal everything else follows) | Source of truth for `mdoctor version`, `lib/json.sh`, and every check below |
 | `docs/CHANGELOG.md` | Move `[Unreleased]` items under a new `## [X.Y.Z] - YYYY-MM-DD` heading (manual) | `scripts/check_version.sh` requires `## [X.Y.Z]` |
 | `docs/DEPLOYMENT.md` | Retarget the worked example below to `vX.Y.Z` (manual) | `scripts/check_version.sh` requires `git tag -a vX.Y.Z` |
+| `site/index.html` | Set every `release-version` span and release link to `vX.Y.Z`, and add the release to the Changelog section, dropping the oldest card (manual) | `scripts/check_version.sh` requires every `release-version` span to be `vX.Y.Z` and a `releases/tag/vX.Y.Z` link |
 | `lib/json.sh` | None — the version flows from `MDOCTOR_VERSION` (derived) | `scripts/check_version.sh` forbids a `MDOCTOR_VERSION:-<digit>` literal fallback |
 | `RELEASE_NOTES.md` | None — pointer only (Task 13.6) | `tests/test_changelog_authority.bats` forbids `## v` headings, stats and compare links |
 | `README.md`, `docs/GUIDEBOOK.md`, `docs/ARCHITECTURE.md` | None per release — per-platform module/step counts change only when `lib/registry.sh` or `CLEANUP_STEPS` in `cleanup.sh` changes | `tests/test_doc_counts.bats` derives every count claim from the registry and `cleanup.sh` |
@@ -129,8 +130,9 @@ per-release statistics it used to hand-maintain no longer exist.
 
 1. Update `MDOCTOR_VERSION` in the `mdoctor` script
 2. Update `docs/CHANGELOG.md` (move the `[Unreleased]` items under
-   `## [X.Y.Z] - YYYY-MM-DD`) and the worked example below so both name
-   the same version — no other file carries the version
+   `## [X.Y.Z] - YYYY-MM-DD`), the worked example below and the landing
+   page (`site/index.html`) so all three name the same version — no other
+   file carries the version
 3. Run `./scripts/check_version.sh` locally — it must exit 0
 4. Commit and push to `main`
 5. Create/push release tag (e.g., `v5.0.0`) — the `Release` workflow

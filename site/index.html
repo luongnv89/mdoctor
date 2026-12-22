@@ -181,6 +181,8 @@ p.lead { color: hsl(var(--muted-foreground)); font-size: 1.1rem; max-width: 62ch
 }
 .card h3 { margin: 0 0 8px; font-size: 1.05rem; letter-spacing: -0.01em; }
 .card p { margin: 0; color: hsl(var(--muted-foreground)); font-size: 0.95rem; }
+.card ul { margin: 0; padding-left: 18px; color: hsl(var(--muted-foreground)); font-size: 0.95rem; }
+.card li + li { margin-top: 8px; }
 .card .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; border-radius: 4px; padding: 2px 8px; margin-bottom: 10px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 /* Steps */
 .steps { counter-reset: step; display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); }
@@ -227,6 +229,7 @@ footer .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; ju
       <a href="#solution">Solution</a>
       <a href="#how">Install</a>
       <a href="#safety">Safety</a>
+      <a href="#changelog">Changelog</a>
       <a href="#faq">FAQ</a>
     </nav>
     <div class="nav-right">
@@ -248,6 +251,7 @@ footer .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; ju
     <a class="btn btn-secondary btn-lg" href="https://github.com/luongnv89/mdoctor">View Commands on GitHub</a>
   </div>
   <div class="trustbar" aria-label="Facts">
+    <span><a href="#changelog">Latest release: <span class="release-version">v5.0.0</span></a></span>
     <span>MIT · free forever</span>
     <span>macOS + Debian/Ubuntu + Arch/Omarchy</span>
     <span>Read-only checks by default</span>
@@ -380,6 +384,39 @@ mdoctor check</pre>
   </div>
 </section>
 
+<!-- CHANGELOG: newest release first; scripts/check_version.sh pins every .release-version to MDOCTOR_VERSION -->
+<section class="block" id="changelog">
+  <div class="wrap">
+    <p class="kicker">Changelog</p>
+    <h2 class="title">What changed in recent releases</h2>
+    <p class="lead">Already installed? Run <span class="mono">mdoctor update</span> to get the latest release.</p>
+    <div class="grid grid-3">
+      <article class="card"><span class="tag">Latest release</span><h3><a href="https://github.com/luongnv89/mdoctor/releases/tag/v5.0.0"><span class="release-version">v5.0.0</span></a> · <time datetime="2026-12-22">22 Dec 2026</time></h3>
+        <ul>
+          <li><strong>Breaking:</strong> a full mdoctor clean now runs every cleanup module, including browser caches, safe-to-delete git worktrees, and stopped Docker containers.</li>
+          <li>A full clean ends with a summary of what was cleaned, and every failed operation is listed with a suggested fix.</li>
+          <li>On macOS, the system crash report folder shows as skipped instead of failed.</li>
+        </ul>
+      </article>
+      <article class="card"><span class="tag">Previous</span><h3><a href="https://github.com/luongnv89/mdoctor/releases/tag/v4.0.1">v4.0.1</a> · <time datetime="2026-12-16">16 Dec 2026</time></h3>
+        <ul>
+          <li><strong>Breaking:</strong> --dry-run and --force together are rejected instead of the last one winning.</li>
+          <li>A cleanup whitelist that cannot be read now stops a forced run instead of being ignored.</li>
+          <li>info, list, history, benchmark, and version accept --help.</li>
+        </ul>
+      </article>
+      <article class="card"><span class="tag">Previous</span><h3><a href="https://github.com/luongnv89/mdoctor/releases/tag/v4.0.0">v4.0.0</a> · <time datetime="2026-12-12">12 Dec 2026</time></h3>
+        <ul>
+          <li>Styled terminal output with score meters, tables, and next steps. Piped output stays plain text.</li>
+          <li>New reclaim module for unused worktrees, containers, and images.</li>
+          <li><strong>Breaking:</strong> piped list and history print tab-separated records.</li>
+        </ul>
+      </article>
+    </div>
+    <p style="margin-top:20px"><a class="btn btn-secondary" href="https://github.com/luongnv89/mdoctor/blob/main/docs/CHANGELOG.md">Read the Full Changelog</a></p>
+  </div>
+</section>
+
 <!-- FAQ -->
 <section class="block" id="faq">
   <div class="wrap">
@@ -410,8 +447,8 @@ mdoctor check</pre>
 
 <footer>
   <div class="wrap row">
-    <span>mdoctor · MIT licensed · <a href="https://github.com/luongnv89/mdoctor">github.com/luongnv89/mdoctor</a></span>
-    <span><a href="https://github.com/luongnv89/mdoctor/blob/main/docs/SAFETY.md">Safety</a> · <a href="https://github.com/luongnv89/mdoctor/blob/main/docs/ARCHITECTURE.md">Architecture</a> · <a href="https://github.com/luongnv89/mdoctor/blob/main/SECURITY.md">Security</a></span>
+    <span>mdoctor <a href="https://github.com/luongnv89/mdoctor/releases/tag/v5.0.0"><span class="release-version">v5.0.0</span></a> · MIT licensed · <a href="https://github.com/luongnv89/mdoctor">github.com/luongnv89/mdoctor</a></span>
+    <span><a href="https://github.com/luongnv89/mdoctor/blob/main/docs/CHANGELOG.md">Changelog</a> · <a href="https://github.com/luongnv89/mdoctor/blob/main/docs/SAFETY.md">Safety</a> · <a href="https://github.com/luongnv89/mdoctor/blob/main/docs/ARCHITECTURE.md">Architecture</a> · <a href="https://github.com/luongnv89/mdoctor/blob/main/SECURITY.md">Security</a></span>
   </div>
 </footer>
 

@@ -106,8 +106,10 @@ _index_entry() {
     || fail "check_version.sh lost the DEPLOYMENT worked-example check"
   grep -qF 'MDOCTOR_VERSION:-[0-9]' "$CHECK_VERSION" \
     || fail "check_version.sh lost the lib/json.sh no-literal-fallback check"
-  # And it must pass on the current tree (the constant, changelog and
-  # worked example all agree on the shipped version).
+  grep -qF 'releases/tag/v$VERSION' "$CHECK_VERSION" \
+    || fail "check_version.sh lost the landing-page release check"
+  # And it must pass on the current tree (the constant, changelog, worked
+  # example and landing page all agree on the shipped version).
   "$CHECK_VERSION" >/dev/null 2>&1 \
     || fail "check_version.sh does not exit 0 on the current tree"
 }
@@ -116,6 +118,7 @@ _index_entry() {
   local f missing=""
   for f in \
     'mdoctor' 'docs/CHANGELOG.md' 'docs/DEPLOYMENT.md' 'RELEASE_NOTES.md' \
+    'site/index.html' \
     'lib/json.sh' 'README.md' 'docs/GUIDEBOOK.md' 'docs/ARCHITECTURE.md' \
     'check_version.sh' 'test_doc_counts.bats'; do
     _release_section | grep -qF "$f" || missing="${missing}${f} "
