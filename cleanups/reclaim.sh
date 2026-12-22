@@ -5,9 +5,11 @@
 # stopped/created Docker containers and Docker images no remaining
 # container uses (issue #280).
 #
-# Opt-in only: `mdoctor clean -m reclaim` (dry-run listing, the default)
-# or `mdoctor clean -m reclaim --force`. Like worktrees it is NOT part of
-# the engine's full-run CLEANUP_STEPS.
+# On its own (`mdoctor clean -m reclaim [--force]`) it covers all three.
+# In a full `mdoctor clean` the engine sets _RECLAIM_FULL_RUN=true: the
+# worktrees step has already handled the worktrees, so only Docker is
+# scanned, and MDOCTOR_DOCKER_SAFE_PRUNE=false (the opt-out for the
+# dev_caches image prune) skips that too.
 #
 # Scan, then plan: reclaim_preflight (called by the `reclaim)` arm of
 # cmd_clean_preflight_summary_module in mdoctor, in the caller's shell)
@@ -179,7 +181,12 @@ _reclaim_scan_docker() {
 # bare, never inside $(...): the rows must reach the caller's shell.
 reclaim_scan() {
   RECLAIM_ROWS=""
-  _reclaim_scan_worktrees
+  if ! is_truthy "${_RECLAIM_FULL_RUN:-false}"; then
+    _reclaim_scan_worktrees
+  elif ! dev_caches_docker_safe_enabled; then
+    _reclaim_row notice - - "Docker containers and images skipped (MDOCTOR_DOCKER_SAFE_PRUNE=false)." -
+    return 0
+  fi
   _reclaim_scan_docker
 }
 
@@ -203,9 +210,11 @@ _reclaim_short_id() {
 # RECLAIM_LISTED_KB to the total; call it bare.
 reclaim_print_listing() {
   local rows="${1-}"
-  local cat title kind key kb label extra disp n sub
+  local cat cats="worktree container image" title kind key kb label extra disp n sub
+  # In a full run the worktrees step lists the worktrees.
+  is_truthy "${_RECLAIM_FULL_RUN:-false}" && cats="container image"
   RECLAIM_LISTED_KB=0
-  for cat in worktree container image; do
+  for cat in $cats; do
     case "$cat" in
       worktree) title="Git worktrees safe to delete (git worktree remove, branches kept)" ;;
       container) title="Docker containers, stopped or never started (docker container rm)" ;;
@@ -260,7 +269,11 @@ reclaim_preflight() {
 
 clean_reclaim() {
   local rc=0
-  header "Reclaiming disk space: git worktrees, Docker containers, Docker images"
+  if is_truthy "${_RECLAIM_FULL_RUN:-false}"; then
+    header "Reclaiming disk space: Docker containers, Docker images"
+  else
+    header "Reclaiming disk space: git worktrees, Docker containers, Docker images"
+  fi
 
   # Fail closed: without the pre-flight plan there is no list the user
   # saw, so nothing may be removed — and no fresh scan stands in for it.
@@ -286,7 +299,7 @@ clean_reclaim() {
     current="$RECLAIM_ROWS"
   fi
 
-  local mark kind key kb label extra disp what
+  local mark kind key kb label extra disp
   local n_done=0 done_kb=0 failed_images=""
   local -a argv=()
   while IFS=$'\t' read -r mark kind key kb label extra; do
@@ -305,10 +318,9 @@ clean_reclaim() {
     fi
     argv=()
     case "$kind" in
-      worktree) what="git worktree remove"; argv=(git --git-dir="$extra" worktree remove "$key") ;;
-      container) what="docker container rm"; argv=(docker container rm "$key") ;;
+      worktree) argv=(git --git-dir="$extra" worktree remove "$key") ;;
+      container) argv=(docker container rm "$key") ;;
       image)
-        what="docker image rm"
         case "$failed_images" in
           *"|${key}|"*)
             log "Kept image ${label} $(_reclaim_short_id "$key"): a container using it was not removed"
@@ -325,8 +337,8 @@ clean_reclaim() {
       n_done=$((n_done + 1))
       case "$kb" in ''|*[!0-9]*) ;; *) done_kb=$((done_kb + kb)) ;; esac
     else
+      # run_cmd_args recorded the failure with its suggested fix.
       rc="$MDOCTOR_SAFE_ERR_RUNTIME_FAILURE"
-      safety_record_failure "$rc" "$disp" "${what} failed"
       [ "$kind" = container ] && failed_images="${failed_images}|${extra}|"
     fi
   done < <(awk -F'\t' '

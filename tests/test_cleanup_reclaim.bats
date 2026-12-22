@@ -131,11 +131,11 @@ line_of() {
   grep -n -- "$1" "$STUB_LOG" | head -1 | cut -d: -f1
 }
 
-@test "#280 AC1: reclaim is a registered opt-in module, outside the full run" {
+@test "#280 AC1: reclaim is a registered module, part of the full run" {
   HOME="$TMPHOME" ./mdoctor clean --help >"$TMPHOME/help" 2>&1
   assert_contains "$TMPHOME/help" "reclaim \\[MED\\]"
   run grep -E '^[[:space:]]*CLEANUP_STEPS.*reclaim' cleanup.sh
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 0 ]
 }
 
 @test "#280 AC1+AC2: dry-run lists worktrees, containers and images with sizes, removes nothing" {

@@ -88,8 +88,7 @@ register_all_modules() {
   register_module cleanup logs          System   MED clean_logs                "Old log files"
   # downloads is report-only (issue #112): it lists large files and never
   # deletes — ~/Downloads is outside the allowed deletion roots — so it
-  # carries the SAFE badge, is excluded from the engine's full-run
-  # CLEANUP_STEPS list and gets no destructive pre-flight estimate.
+  # carries the SAFE badge and gets no destructive pre-flight estimate.
   register_module cleanup downloads     System   SAFE clean_downloads_large_files "List large files in Downloads (report-only, never deletes)"
   register_module cleanup crash_reports System   MED clean_crash_reports       "Old crash/diagnostic reports"
   if is_macos; then
@@ -100,14 +99,12 @@ register_all_modules() {
     register_module cleanup xcode         Software MED clean_xcode              "Xcode DerivedData, archives, simulators"
   fi
   register_module cleanup dev_caches    Software MED clean_dev_caches         "Developer dependency & package caches"
-  # worktrees is opt-in: `clean -m worktrees` / `clean -i` only, never part
-  # of the engine's full-run CLEANUP_STEPS (removing checkouts must be an
-  # explicit choice). Removal goes through `git worktree remove` without
-  # --force, so git refuses anything dirty.
+  # Removal goes through `git worktree remove` without --force, so git
+  # refuses anything dirty.
   register_module cleanup worktrees     Software MED clean_git_worktrees      "Git worktrees safe to delete (clean, inactive; branches kept)"
-  # reclaim (issue #280) is opt-in like worktrees: one scan of worktrees,
-  # stopped Docker containers and unused images, then removal of only the
-  # listed items. Never in CLEANUP_STEPS.
+  # reclaim (issue #280): one scan of worktrees, stopped Docker containers
+  # and unused images, then removal of only the listed items. In a full run
+  # it covers Docker only (the worktrees step has the rest).
   register_module cleanup reclaim       Software MED clean_reclaim            "Reclaim space: safe worktrees, stopped Docker containers, unused images"
   if is_debian; then
     register_module cleanup apt          System   MED clean_apt_cache          "APT package cache cleanup + autoremove of unused packages"

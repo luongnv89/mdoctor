@@ -212,6 +212,10 @@ log() {
     _ts="$(date '+%Y-%m-%d %H:%M:%S')"
   fi
   line="[${_ts}] $*"
+  # Per-module change counts (lib/clean_view.sh) hold in every view.
+  case "$*" in
+    "[DRY RUN]"*|"[RUN] "*|"[SAFE][REMOVED] "*) LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS + 1)) ;;
+  esac
   # Plain append replaces echo|tee -a (issue #99): two builtins, one
   # open/append/close, zero forks — stdout copy first, like tee.
   if [ -n "$_LOG_VIEW" ]; then
@@ -235,8 +239,8 @@ log() {
 
 # Kept across a re-source (fix modules source this file again mid-run).
 _LOG_VIEW="${_LOG_VIEW:-}"
-# Changes shown as "→ would …"/"removed" (the clean view's per-module
-# counts read the deltas).
+# Changes logged as "[DRY RUN]", "[RUN]" or "[SAFE][REMOVED]", counted by
+# log() (the clean view's per-module counts read the deltas).
 LOG_VIEW_ACTIONS="${LOG_VIEW_ACTIONS:-0}"
 
 # log_to_file MSG — the "[ts] msg" line to LOGFILE only (the styled views
@@ -262,7 +266,6 @@ log_view_begin() {
 
 # _log_view_arrow TEXT — one "→ text" line in the dim role.
 _log_view_arrow() {
-  LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS + 1))
   _status_line "${UI_C_DIM}${UI_G_ARROW}${UI_C_RESET}" "$1"
 }
 
@@ -282,10 +285,8 @@ _log_view_emit() {
     "[DRY RUN][SAFE_REMOVE] "*) _log_view_arrow "would remove: ${msg#*\] }" ;;
     "[DRY RUN] "*)  _log_view_arrow "would run: ${msg#\[DRY RUN\] }" ;;
     "[RUN] "*)      _log_view_arrow "run: ${msg#\[RUN\] }" ;;
-    "[SAFE][REMOVED] "*)
-      LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS + 1))
-      _status_line "$CHECK" "removed: ${msg#*\] }"
-      ;;
+    "[SAFE][REMOVED] "*) _status_line "$CHECK" "removed: ${msg#*\] }" ;;
+    "    Fix: "*)         _status_line " " "fix: ${msg#    Fix: }" ;;
     "[SAFE][SKIP:WHITELIST] "*)
       _status_line "$INFO" "kept (whitelisted): ${msg#*\] }"
       ;;
@@ -599,6 +600,11 @@ run_cmd_args() {
   local rc=$?
   if [ "$rc" -ne 0 ]; then
     log "[ERROR] command failed (exit $rc): $cmd_display"
+    # The "[RUN]" line counted a change that did not happen.
+    LOG_VIEW_ACTIONS=$((LOG_VIEW_ACTIONS - 1))
+    if declare -f safety_record_command_failure >/dev/null 2>&1; then
+      safety_record_command_failure "$rc" "$@"
+    fi
     debug_log "run_cmd_args failed exit=${rc} command=${cmd_display}"
     op_error "CMD_FAIL" "$cmd_display" "exit=$rc"
   else

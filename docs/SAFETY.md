@@ -103,7 +103,7 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   check.
 
 - `git worktree remove <path>` / `git worktree prune` —
-  `cleanups/worktrees.sh` (opt-in `clean -m worktrees` only). Linked
+  `cleanups/worktrees.sh` (every full clean, and `clean -m worktrees`). Linked
   worktrees live in project trees outside the allowed deletion roots,
   so removal is delegated to git instead of `safe_remove`. The module
   still applies `is_protected_deletion_path`, the cleanup whitelist and
@@ -121,8 +121,10 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   every stale entry in that repository was vetted; one kept stale entry
   holds back the prune for the whole repository.
 - `docker container rm <id>` / `docker image rm <id|repo:tag>` and
-  `git worktree remove <path>` — `cleanups/reclaim.sh` (opt-in
-  `clean -m reclaim` only, issue #280). Candidates are the worktrees the
+  `git worktree remove <path>` — `cleanups/reclaim.sh`
+  (`clean -m reclaim`, and every full clean, issue #280). In a full clean
+  it covers Docker only, since the worktrees step has handled the
+  worktrees, and `MDOCTOR_DOCKER_SAFE_PRUNE=false` skips it. Candidates are the worktrees the
   `worktrees` rules select, containers in the `exited` or `created`
   state, and images no other container uses (matched on full image IDs).
   The pre-flight scan records the listed items as a plan; `--force`

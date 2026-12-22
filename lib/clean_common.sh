@@ -254,7 +254,9 @@ run_single_cleanup_module() {
   export STEP_CURRENT=1
   progress_start "Cleaning ${selected_module}..."
 
-  local module_rc=0
+  local module_rc=0 _fail_before
+  _MDOCTOR_CLEAN_MODULE="$selected_module"
+  _fail_before="$(safety_ledger_failure_count)"
 
   # Registry-driven dispatch (Task 8.1): the function name comes from the
   # single registry declaration, so adding a module to the registry is
@@ -264,6 +266,7 @@ run_single_cleanup_module() {
   if [ -n "$_dispatch_func" ] && declare -f "$_dispatch_func" >/dev/null 2>&1; then
     is_truthy "$_styled" && clean_view_mod_begin
     "$_dispatch_func" || module_rc=$?
+    safety_record_module_failure "$selected_module" "$module_rc" "$_fail_before"
     is_truthy "$_styled" && clean_view_mod_end "$selected_module" "$module_rc"
   else
     error "Unknown cleanup module: ${selected_module}"
@@ -473,12 +476,13 @@ run_interactive_cleanup() {
   source "${MDOCTOR_DIR}/lib/safety.sh"
   safety_ledger_reset
   _MDOCTOR_CLEAN_LEDGER_HELD=true
-  local module_rc picked=0 cancelled=0
+  local module_rc picked=0 cancelled=0 cleaned="" n_cleaned=0 failed="" n_failed=0 _fail_n
   for selected_module in $selected_line; do
     echo
     echo "${BOLD}== Running cleanup module: ${selected_module} ==${RESET}"
     module_rc=0
     picked=$((picked + 1))
+    _fail_n="$(safety_ledger_failure_count)"
     run_single_cleanup_module "$module_list" "$selected_module" "$force" || module_rc=$?
     # Issue #288: a declined confirmation is a cancel, not an error.
     if is_truthy "$MDOCTOR_CLEAN_CANCELLED"; then
@@ -488,6 +492,13 @@ run_interactive_cleanup() {
     if [ "$module_rc" -ne 0 ] && [ "$all_rc" -eq 0 ]; then
       all_rc="$module_rc"
     fi
+    if [ "$module_rc" -ne 0 ] || [ "$(safety_ledger_failure_count)" -gt "$_fail_n" ]; then
+      failed="${failed}${failed:+, }${selected_module}"
+      n_failed=$((n_failed + 1))
+    else
+      cleaned="${cleaned}${cleaned:+, }${selected_module}"
+      n_cleaned=$((n_cleaned + 1))
+    fi
   done
   _MDOCTOR_CLEAN_LEDGER_HELD=""
   if [ "$cancelled" -gt 0 ] && [ "$cancelled" -eq "$picked" ]; then
@@ -496,6 +507,10 @@ run_interactive_cleanup() {
     return 0
   fi
   echo
+  local _verb=previewed
+  is_truthy "$force" && _verb=cleaned
+  echo "Modules ${_verb} (${n_cleaned} of ${picked}): ${cleaned:-none}"
+  [ "$n_failed" -eq 0 ] || echo "Modules with failures (${n_failed} of ${picked}): ${failed}"
   safety_print_run_summary
 
   # Terminator (issue #106): the interactive run ends with a clear

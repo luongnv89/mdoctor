@@ -6,8 +6,8 @@
 #  1. `downloads` is a report-only module: it is registered SAFE, carries
 #     no destructive pre-flight, needs no confirmation under --force and
 #     its --force run still lists — but never deletes — matching files.
-#     The full engine drops it from CLEANUP_STEPS and the destructive
-#     pre-flight.
+#     The full engine runs it as a report and keeps it out of the
+#     destructive pre-flight.
 #  2. `browser` skips each of its six cache targets when pgrep finds the
 #     browser running (the skip is logged and happens before the safety
 #     call); when pgrep reports nothing running, --force still deletes.
@@ -177,23 +177,23 @@ _platform_sentinels() {
   assert_file_exists "$TMPHOME/Downloads/huge.bin"
 }
 
-@test "downloads stays out of the engine's destructive pre-flight and progress" {
+@test "downloads stays out of the engine's destructive pre-flight and deletes nothing" {
   MDOCTOR_PREFLIGHT_ONLY=true MDOCTOR_ASSUME_YES=true HOME="$TMPHOME" \
     ./cleanup.sh --force >"$TMPHOME/engine-pf.out" 2>&1 || true
   assert_not_contains "$TMPHOME/engine-pf.out" "Downloads"
   assert_not_contains "$TMPHOME/engine-pf.out" "downloads"
 
-  # Full dry-run: the report-only module is not a progress step.
+  # Full dry-run: a progress step that only reports.
   HOME="$TMPHOME" ./cleanup.sh --dry-run >"$TMPHOME/engine-dry.out" 2>&1
-  assert_not_contains "$TMPHOME/engine-dry.out" "Downloads"
+  assert_contains "$TMPHOME/engine-dry.out" "downloads: report only, never deletes"
   local want_total
   if is_macos; then
-    want_total=7
+    want_total=11
   elif is_debian || is_arch; then
-    want_total=6
+    want_total=10
   else
     # Third lane (e.g. Alpine): no distro package module in CLEANUP_STEPS.
-    want_total=5
+    want_total=9
   fi
   grep -q "➤ \[[0-9]*/${want_total}\]" "$TMPHOME/engine-dry.out" \
     || fail "expected ${want_total} progress steps in engine dry-run"

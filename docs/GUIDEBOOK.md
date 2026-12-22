@@ -120,7 +120,9 @@ Cleanup modules are risk-rated (`[SAFE]` modules only report — they never dele
 
 The registered cleanup set is platform-filtered: 11 on macOS / 10 on Linux (`mdoctor list` shows the live set for your machine).
 
-A full `mdoctor clean` does not run every registered module — it runs a fixed step list of 7 on macOS / 6 on Linux. The opted-out modules — `downloads` (report-only: it lists large files, never deletes), `browser`, `worktrees` and `reclaim` — run via `mdoctor clean -m <name>` or `mdoctor clean --interactive` (its `all` choice skips `reclaim`, which overlaps `worktrees` and `dev_caches`).
+A full `mdoctor clean` runs every registered module: a step list of 11 on macOS / 10 on Linux. In that run `worktrees` handles the git worktrees and `reclaim` covers only Docker (stopped containers, unused images); `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone. `downloads` only reports. Run one module with `mdoctor clean -m <name>`, or pick with `mdoctor clean --interactive` (its `all` choice skips `reclaim`, which overlaps `worktrees` and `dev_caches`).
+
+The run ends with the modules cleaned and their change counts, then each failed operation with its reason and a `Fix:` line: what to check, and the exact command to run by hand.
 
 | Module | What it removes | Platform |
 |--------|-----------------|----------|
@@ -139,7 +141,7 @@ A full `mdoctor clean` does not run every registered module — it runs a fixed 
 | `reclaim` | In one run: the worktrees `worktrees` would remove, stopped or never-started Docker containers, and Docker images no remaining container uses. Lists each item with its size, per-category subtotals and a total; `--force` removes only listed items a fresh scan still reports (`docker container rm` / `docker image rm` without `-f`, containers first), then reports the sum removed. Running containers and volumes are never touched; without Docker, or with the daemon down, only worktrees run | Both |
 
 ```bash
-mdoctor clean                        # Dry-run the full-clean step list (7 on macOS / 6 on Linux)
+mdoctor clean                        # Dry-run the full-clean step list (11 on macOS / 10 on Linux)
 mdoctor clean --dry-run              # Same dry-run, stated explicitly
 mdoctor clean --force                # Same step list for real (asks to confirm)
 mdoctor clean -m caches              # Dry-run one module

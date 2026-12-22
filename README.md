@@ -193,12 +193,30 @@ no confirmation and `--force` deletes immediately after the summary.
 non-tty without `--yes` or that variable refuses outright. The summary
 itself is informational, not an approval step.
 
-A full `mdoctor clean` does not run every registered module — it runs a
-fixed step list of 7 on macOS / 6 on Linux. The opted-out modules —
-`downloads` (report-only: lists large files, never deletes),
-`browser`, `worktrees` (git worktrees that are safe to delete) and `reclaim`
-(worktrees, stopped Docker containers and unused images in one run) — run via `mdoctor clean -m <name>` or
+A full `mdoctor clean` runs every registered cleanup module:
+a step list of 11 on macOS / 10 on Linux. With `--force` that includes:
+
+- `worktrees`: removes the git worktrees that are safe to delete (clean,
+  unlocked, inactive for 7 days). Branches are kept, and anything in
+  doubt is kept. Protect one with the cleanup whitelist or `git worktree lock`.
+- `reclaim`: removes stopped Docker containers and unused images.
+  `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves them alone.
+- `downloads`: only lists large files, never deletes.
+
+Run a single module with `mdoctor clean -m <name>`, or pick several with
 `mdoctor clean --interactive`.
+
+The run ends with a summary of the modules cleaned, with their change
+counts. Every failed operation follows, with its reason and a suggested
+manual fix:
+
+```text
+Modules with failures (1 of 10, fixes listed below):
+  - apt: nothing changed, 1 failed
+Failed targets (1):
+  - sudo apt-get clean — COMMAND_FAILED: exit 100
+    Fix: wait for any other apt/dpkg to finish, repair an interrupted one (sudo dpkg --configure -a), then run: sudo apt-get clean
+```
 
 On a terminal, a cleanup run opens with a box that names the mode
 (`DRY-RUN` or `FORCE`), condenses each log line to a status glyph and a
@@ -489,13 +507,13 @@ mdoctor/
 │   ├── caches.sh        # User caches
 │   ├── logs.sh          # Old logs
 │   ├── downloads.sh     # Large files in Downloads (report-only)
-│   ├── browser.sh       # Browser caches (opt-in via -m)
+│   ├── browser.sh       # Browser caches
 │   ├── crash_reports.sh # Old crash/diagnostic reports
 │   ├── ios_backups.sh   # Old iOS device backups (macOS)
 │   ├── xcode.sh         # Xcode DerivedData, archives, simulators (macOS)
 │   ├── dev_caches.sh    # Developer dependency & package caches
-│   ├── worktrees.sh     # Git worktrees safe to delete (opt-in via -m)
-│   ├── reclaim.sh       # Worktrees + stopped containers + unused images (opt-in via -m)
+│   ├── worktrees.sh     # Git worktrees safe to delete
+│   ├── reclaim.sh       # Worktrees + stopped containers + unused images
 │   ├── apt.sh           # APT package cache cleanup + autoremove (Debian Linux)
 │   └── pacman.sh        # pacman package cache cleanup (Arch Linux)
 ├── fixes/               # Fix modules (11 files)

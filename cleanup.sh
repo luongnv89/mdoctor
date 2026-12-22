@@ -47,19 +47,18 @@ mdoctor_context_init
 source "${SCRIPT_DIR}/cleanups/trash.sh"
 source "${SCRIPT_DIR}/cleanups/caches.sh"
 source "${SCRIPT_DIR}/cleanups/logs.sh"
-# downloads is report-only (issue #112): not a destructive step, so the
-# engine neither sources it nor counts it in CLEANUP_STEPS — it runs via
-# `mdoctor clean -m downloads` / `clean -i` instead. browser and dev are
-# likewise unsourced: browser has no full-run step and dev is retired
-# (issue #89); both dispatch paths source modules on demand instead.
-# worktrees is opt-in the same way: removing git checkouts is never part
-# of a blanket full run — `mdoctor clean -m worktrees [--force]` only.
+source "${SCRIPT_DIR}/cleanups/downloads.sh"
 source "${SCRIPT_DIR}/cleanups/crash_reports.sh"
 if is_macos; then
   source "${SCRIPT_DIR}/cleanups/ios_backups.sh"
   source "${SCRIPT_DIR}/cleanups/xcode.sh"
 fi
+source "${SCRIPT_DIR}/cleanups/browser.sh"
+source "${SCRIPT_DIR}/cleanups/worktrees.sh"
 source "${SCRIPT_DIR}/cleanups/dev_caches.sh"
+source "${SCRIPT_DIR}/cleanups/reclaim.sh"
+# The worktrees step covers reclaim's worktree half (cleanups/reclaim.sh).
+_RECLAIM_FULL_RUN=true
 if is_debian; then
   source "${SCRIPT_DIR}/cleanups/apt.sh"
 fi
@@ -128,11 +127,14 @@ unset _cleanup_saw_force _cleanup_saw_dry_run
 # Full-run module list (issue #89): STEP_TOTAL derives from this list —
 # never a hand-maintained literal. Keep it mirrored with the step calls
 # in main() below. Progress rendering itself lives in lib/common.sh step().
-CLEANUP_STEPS=(trash caches logs crash_reports)
+# It holds every registered cleanup module (tests/test_clean_all_modules.bats
+# compares it with lib/registry.sh). reclaim runs before dev_caches, whose
+# image prune would otherwise empty the plan reclaim's pre-flight listed.
+CLEANUP_STEPS=(trash caches logs downloads crash_reports)
 if is_macos; then
   CLEANUP_STEPS+=(ios_backups xcode)
 fi
-CLEANUP_STEPS+=(dev_caches)
+CLEANUP_STEPS+=(browser worktrees reclaim dev_caches)
 if is_debian; then
   CLEANUP_STEPS+=(apt)
 fi
@@ -181,15 +183,12 @@ cleanup_force_preflight_summary() {
   echo
   echo "${BOLD:-}${YELLOW:-}== Pre-flight Safety Summary (force mode) ==${RESET:-}"
 
-  if is_macos; then
-    echo "Modules touched: trash, caches, logs, crash_reports, ios_backups, xcode, dev_caches"
-  elif is_arch; then
-    echo "Modules touched: trash, caches, logs, crash_reports, dev_caches, pacman"
-  elif is_debian; then
-    echo "Modules touched: trash, caches, logs, crash_reports, dev_caches, apt"
-  else
-    echo "Modules touched: trash, caches, logs, crash_reports, dev_caches"
-  fi
+  # downloads only reports, so a destructive pre-flight never names it.
+  local _m _touched=""
+  for _m in "${CLEANUP_STEPS[@]}"; do
+    [ "$_m" = downloads ] || _touched="${_touched}${_touched:+, }${_m}"
+  done
+  echo "Modules touched: ${_touched}"
   echo "Touched targets:"
   preflight_absent_reset
 
@@ -276,10 +275,27 @@ cleanup_force_preflight_summary() {
     preflight_target_line "/var/cache/pacman/pkg" "$MDOCTOR_SIZE_KB" "$MDOCTOR_SIZE_COVER" "  - %-45s" "/var/cache/pacman/pkg"
   fi
 
+  # Worktrees that are safe to delete, then the containers and images
+  # reclaim will remove — its plan is recorded here and clean_reclaim acts
+  # on nothing else. `|| true`: an unrecorded plan makes reclaim fail
+  # closed, so a scan problem must not abort the whole run.
+  worktree_preflight "  - %-30s %s" || true
+  total_kb=$((total_kb + WORKTREE_PREVIEW_KB))
+  reclaim_preflight || true
+  total_kb=$((total_kb + RECLAIM_LISTED_KB))
+
   # Docker tiers (issue #260): the safe tier with its reclaim estimate,
   # then the opt-in volume tier — shared with the dev_caches pre-flight.
   dev_caches_preview_docker
   total_kb=$((total_kb + DEV_CACHES_PREVIEW_KB))
+  # Images reclaim listed are the ones the prune would report: count once.
+  case $'\n'"${MDOCTOR_RECLAIM_PLAN-}" in
+    *$'\n'image$'\t'*)
+      if dev_caches_docker_safe_enabled; then
+        total_kb=$((total_kb - ${DOCKER_RECLAIM_IMAGES_KB:-0}))
+      fi
+      ;;
+  esac
   preflight_absent_note
 
   # Whitelist visibility (issue #106): the screen that enumerates paths
@@ -300,15 +316,18 @@ cleanup_force_preflight_summary() {
 # MAIN
 ########################################
 
-# _cleanup_run_module NAME FUNC — run one module; its failure never stops
-# the run. The first nonzero rc is kept in main()'s _cleanup_rc and every
+# _cleanup_run_module NAME FUNC [NOTE] — run one module; its failure never
+# stops the run. The first nonzero rc is kept in main()'s _cleanup_rc and every
 # failing NAME is appended to _cleanup_failed_modules (issue #261). Both
 # are main() locals, visible here through Bash's dynamic scoping.
 _cleanup_run_module() {
-  local name="$1" func="$2" rc=0
+  local name="$1" func="$2" rc=0 fail_before
+  _MDOCTOR_CLEAN_MODULE="$name"
+  fail_before="$(safety_ledger_failure_count)"
   clean_view_mod_begin
   "$func" || rc=$?
-  clean_view_mod_end "$name" "$rc"
+  safety_record_module_failure "$name" "$rc" "$fail_before"
+  clean_view_mod_end "$name" "$rc" "${3-}"
   if [ "$rc" -ne 0 ]; then
     if [ "$_cleanup_rc" -eq 0 ]; then
       _cleanup_rc="$rc"
@@ -436,10 +455,10 @@ main() {
   step "Cleaning old logs"
   _cleanup_run_module logs clean_logs
 
-  # Report-only modules never occupy a destructive step (issue #112):
-  # `downloads` runs via `mdoctor clean -m downloads` instead.
+  # Report-only (issue #112): lists large files, never deletes.
+  step "Listing large downloads"
+  _cleanup_run_module downloads clean_downloads_large_files report-only
 
-  # New cleanup modules
   step "Cleaning crash reports"
   _cleanup_run_module crash_reports clean_crash_reports
 
@@ -450,6 +469,15 @@ main() {
     step "Xcode cleanup"
     _cleanup_run_module xcode clean_xcode
   fi
+
+  step "Browser caches cleanup"
+  _cleanup_run_module browser clean_browser_caches
+
+  step "Git worktrees cleanup"
+  _cleanup_run_module worktrees clean_git_worktrees
+
+  step "Docker containers and images cleanup"
+  _cleanup_run_module reclaim clean_reclaim
 
   step "Developer caches cleanup"
   _cleanup_run_module dev_caches clean_dev_caches
@@ -486,6 +514,7 @@ main() {
 
   freed_hr="$(human_readable_kb "$freed_kb")"
 
+  is_truthy "$_styled" || clean_view_modules_plain "$_run_mode"
   safety_print_run_summary
   if is_truthy "$_styled"; then
     local _est_kb="${CLEANUP_ESTIMATE_KB:-0}" _freed_arg=""

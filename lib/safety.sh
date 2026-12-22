@@ -130,7 +130,8 @@ safety_error_reason() {
 # Run failure ledger (issues #261, #262)
 # -----------------------------------------------------------------------------
 # One newline-joined record per failed or skipped target:
-#   KIND<TAB>NAME<TAB>TARGET<TAB>DETAIL   (KIND is FAIL or SKIP)
+#   KIND<TAB>NAME<TAB>TARGET<TAB>DETAIL<TAB>FIX   (KIND is FAIL or SKIP)
+# FIX is the manual remedy printed under a failed target ("-" for a skip).
 # Engines call safety_ledger_reset once per run and safety_print_run_summary
 # at the end. The ${X-} defaults keep the ledger when this file is sourced
 # again mid-run (run_single_cleanup_module re-sources it per module).
@@ -151,23 +152,142 @@ safety_ledger_reset() {
 }
 
 _safety_ledger_add() {
-  local kind="$1" name="$2" target="$3" detail="$4"
+  local kind="$1" name="$2" target="$3" detail="$4" fix="${5:--}"
   # Tabs and newlines would break the record format.
   target="${target//[$'\t\n']/ }"
   detail="${detail//[$'\t\n']/ }"
-  _MDOCTOR_SAFETY_LEDGER="${_MDOCTOR_SAFETY_LEDGER}${kind}"$'\t'"${name}"$'\t'"${target}"$'\t'"${detail}"$'\n'
+  fix="${fix//[$'\t\n']/ }"
+  # `read` with IFS=tab collapses empty fields, so none may be empty.
+  _MDOCTOR_SAFETY_LEDGER="${_MDOCTOR_SAFETY_LEDGER}${kind}"$'\t'"${name}"$'\t'"${target:--}"$'\t'"${detail:--}"$'\t'"${fix}"$'\n'
   return 0
 }
 
-# safety_record_failure CODE TARGET DETAIL — force mode only: a dry run
-# deletes nothing, so its policy blocks are previews, not failures.
+# _safety_rerun_cmd — the command that retries the module running now
+# (_MDOCTOR_CLEAN_MODULE, set by the engines), or the full run.
+_safety_rerun_cmd() {
+  printf 'mdoctor clean%s --force' "${_MDOCTOR_CLEAN_MODULE:+ -m ${_MDOCTOR_CLEAN_MODULE}}"
+}
+
+# safety_manual_fix CODE PATH — how to resolve a failed deletion by hand.
+# Every suggestion inspects before it changes anything, and none of them
+# is a ready-made recursive delete.
+safety_manual_fix() {
+  local code="${1:-0}" path="${2-}" q again
+  printf -v q '%q' "$path"
+  again="$(_safety_rerun_cmd)"
+  case "$code" in
+    "$MDOCTOR_SAFE_ERR_INVALID_TARGET")
+      echo "check that the path is absolute and spelled as expected (ls -ld ${q}), then remove it yourself if you still want it gone"
+      ;;
+    "$MDOCTOR_SAFE_ERR_PROTECTED_TARGET")
+      echo "mdoctor never deletes this path; review it (ls -la ${q}) and remove only the files you recognise"
+      ;;
+    "$MDOCTOR_SAFE_ERR_SYMLINK_BLOCKED")
+      echo "list the links (find ${q} -type l), then remove each unwanted one with rm <link> (removes the link, not what it points to)"
+      ;;
+    "$MDOCTOR_SAFE_ERR_PERMISSION_DENIED")
+      case "$path" in
+        "${HOME:-/nonexistent}"/*)
+          echo "take back ownership and write access, then retry: sudo chown -R \"\$(id -un)\" ${q} && chmod -R u+rwX ${q} && ${again}"
+          ;;
+        *)
+          echo "the files belong to another user; review them (sudo ls -la ${q}) and remove the ones you do not need with sudo rm <file>"
+          ;;
+      esac
+      ;;
+    "$MDOCTOR_SAFE_ERR_SIP_OR_READONLY")
+      if declare -f is_macos >/dev/null 2>&1 && is_macos; then
+        echo "give your terminal Full Disk Access (System Settings > Privacy & Security), check for locked files (ls -lO ${q}), then retry: ${again}"
+      else
+        echo "check for a read-only mount (findmnt -T ${q}) or immutable files (lsattr -d ${q}; clear with sudo chattr -i <file>), then retry: ${again}"
+      fi
+      ;;
+    *)
+      echo "find what still uses it (lsof +D ${q}), close that program, then retry: ${again} (details: ${LOGFILE:-run with --debug})"
+      ;;
+  esac
+}
+
+# safety_command_fix RC ARGV... — how to resolve a failed cleanup command
+# by hand: what to check first, then the exact command to run again.
+safety_command_fix() {
+  local rc="$1" cmd wt="" arg
+  shift
+  cmd="$(_format_cmd_for_log "$@")"
+  if [ "$rc" -eq 127 ]; then
+    [ "$1" = sudo ] && [ "$#" -gt 1 ] && shift
+    echo "a command was not found; install ${1} or add it to PATH, then run: ${cmd}"
+    return 0
+  fi
+  case "$*" in
+    git*" worktree remove "*)
+      for arg in "$@"; do wt="$arg"; done
+      echo "see what git refused to lose (git -C $(printf '%q' "$wt") status), commit or stash it, then run: ${cmd}"
+      ;;
+    git*" worktree prune"*)
+      echo "check the repository's worktrees (git ${2} worktree list), then run: ${cmd}"
+      ;;
+    "docker container rm "*)
+      echo "see its state (docker ps -a --filter id=${4}); if it is running and unneeded, docker stop ${4}; then run: ${cmd}"
+      ;;
+    "docker image rm "*)
+      echo "find the containers using it (docker ps -a --filter ancestor=${4}), remove them, then run: ${cmd}"
+      ;;
+    "docker "*)
+      echo "check the daemon and your access to it (docker info), then run: ${cmd}" # advice text, never run: no timeout
+      ;;
+    *apt-get*)
+      echo "wait for any other apt/dpkg to finish, repair an interrupted one (sudo dpkg --configure -a), then run: ${cmd}"
+      ;;
+    *pacman*|*paccache*)
+      echo "make sure no other pacman is running, then run: ${cmd}"
+      ;;
+    "brew "*) # pattern only: no timeout
+      echo "let Homebrew name the problem (brew doctor), then run: ${cmd}" # advice text, never run: no timeout
+      ;;
+    "xcrun "*)
+      echo "check the Xcode command line tools (xcode-select -p), then run: ${cmd}"
+      ;;
+    *)
+      echo "run it in a terminal to see the full error: ${cmd}"
+      ;;
+  esac
+}
+
+# safety_record_command_failure RC ARGV... — a command run_cmd_args
+# executed and that failed. Force mode only, like safety_record_failure.
+safety_record_command_failure() {
+  local rc="$1" _dry_rc=0
+  shift
+  is_dry_run || _dry_rc=$?
+  [ "$_dry_rc" -eq 1 ] || return 0
+  _safety_ledger_add FAIL COMMAND_FAILED "$(_format_cmd_for_log "$@")" "exit ${rc}" \
+    "$(safety_command_fix "$rc" "$@")"
+}
+
+# safety_record_module_failure MODULE RC BEFORE — a module that returned
+# RC but recorded no failed target of its own (the ledger still counts
+# BEFORE failures) is recorded itself, so no failure ends without a
+# suggested fix.
+safety_record_module_failure() {
+  local module="$1" rc="$2" before="$3"
+  [ "$rc" -ne 0 ] || return 0
+  [ "$(safety_ledger_failure_count)" -eq "$before" ] || return 0
+  safety_record_failure "$rc" "module ${module}" "exit ${rc}" \
+    "see the reason with: mdoctor clean -m ${module} --debug, then retry: mdoctor clean -m ${module} --force"
+}
+
+# safety_record_failure CODE TARGET DETAIL [FIX] — force mode only: a dry
+# run deletes nothing, so its policy blocks are previews, not failures.
+# FIX defaults to the code's safety_manual_fix.
 safety_record_failure() {
   local _dry_rc=0
   is_dry_run || _dry_rc=$?
   if [ "$_dry_rc" -ne 1 ]; then
     return 0
   fi
-  _safety_ledger_add FAIL "$(safety_error_name "${1:-0}")" "${2-}" "${3-}"
+  _safety_ledger_add FAIL "$(safety_error_name "${1:-0}")" "${2-}" "${3-}" \
+    "${4:-$(safety_manual_fix "${1:-0}" "${2-}")}"
 }
 
 # safety_record_skip TARGET REASON — a target left alone on purpose.
@@ -186,16 +306,16 @@ safety_ledger_failure_count() {
   printf '%s\n' "$n"
 }
 
-# safety_print_run_summary — the end-of-run list of failed and skipped
-# targets. Prints nothing when the ledger is empty. Always returns 0.
+# safety_print_run_summary — the end-of-run list of failed targets, each
+# followed by its suggested manual fix, and of skipped targets. Prints nothing when the ledger is empty. Always returns 0.
 safety_print_run_summary() {
   [ -n "$_MDOCTOR_SAFETY_LEDGER" ] || return 0
-  local kind name target detail fails="" skips="" nf=0 ns=0
-  while IFS=$'\t' read -r kind name target detail; do
+  local kind name target detail fix fails="" skips="" nf=0 ns=0
+  while IFS=$'\t' read -r kind name target detail fix; do
     case "$kind" in
       FAIL)
         nf=$((nf + 1))
-        fails="${fails}  - ${target} — ${name}: ${detail}"$'\n'
+        fails="${fails}  - ${target} — ${name}: ${detail}"$'\n'"    Fix: ${fix}"$'\n'
         ;;
       SKIP)
         ns=$((ns + 1))

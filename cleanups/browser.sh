@@ -42,6 +42,7 @@ _clean_browser_cache() {
   running="$(_browser_running "$@")" || running=""
   if [ -n "$running" ]; then
     log "Skipping ${label} cache (${dir}): ${running} is running."
+    safety_record_skip "$dir" "browser running (${running})"
     return 0
   fi
   safe_remove_children "$dir"
