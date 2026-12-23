@@ -61,6 +61,31 @@ teardown_file() {
   assert_contains "$TMPHOME/update-url.out" "not a URL"
 }
 
+@test "update rejects a non-name remote whatever .git is: file, directory or absent (#314)" {
+  local root="$TMPHOME/checkout" kind remote rc
+  mkdir -p "$root"
+  cp mdoctor "$root/"
+  cp -R lib "$root/"
+  for kind in file dir absent; do
+    rm -rf "$root/.git"
+    case "$kind" in
+      file) echo "gitdir: $TMPHOME/elsewhere" >"$root/.git" ;;
+      dir) mkdir "$root/.git" ;;
+    esac
+    for remote in "https://example.com/x.git" "git@example.com:x.git" "../x"; do
+      rc=0
+      MDOCTOR_UPDATE_REMOTE="$remote" "$root/mdoctor" update --check >"$TMPHOME/kind.out" 2>&1 || rc=$?
+      [ "$rc" -ne 0 ] || fail "expected non-zero exit for '$remote' (.git: $kind)"
+      assert_contains "$TMPHOME/kind.out" "not a URL"
+    done
+  done
+  # A valid remote name still needs a real checkout (.git is absent here).
+  rc=0
+  MDOCTOR_UPDATE_REMOTE=origin "$root/mdoctor" update --check >"$TMPHOME/kind.out" 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "expected non-zero exit without a git checkout"
+  assert_contains "$TMPHOME/kind.out" "requires a git checkout"
+}
+
 @test "plain benchmark summary: all value-row borders align (#292 diagnose-bench-12)" {
   local rc=0
   PATH="$TMPHOME/stubbin:$PATH" ./mdoctor benchmark >"$TMPHOME/bench292.out" 2>&1 || rc=$?
