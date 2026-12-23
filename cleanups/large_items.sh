@@ -270,6 +270,15 @@ large_items_preflight() {
   return 0
 }
 
+# _large_items_avd_running NAME — true when an emulator runs NAME: started
+# as `-avd NAME` or `@NAME`, or with a path inside its directory.
+_large_items_avd_running() {
+  case "${_SPACE_BUSY}"$'\n' in
+    *"-avd ${1}"[[:space:]]*|*" @${1}"[[:space:]]*) return 0 ;;
+  esac
+  space_in_use "${HOME}/.android/avd/${1}.avd"
+}
+
 # _large_items_remove KEY — delete one chosen item.
 _large_items_remove() {
   local name="${1#*:}" rc=0
@@ -277,7 +286,12 @@ _large_items_remove() {
     hf:*) safe_remove "${HOME}/.cache/huggingface/hub/${name}" || rc=$? ;;
     cache:*) safe_remove "${HOME}/.cache/${name}" || rc=$? ;;
     avd:*)
-      if space_in_use "${HOME}/.android/avd/${name}.avd"; then
+      if ! is_truthy "$_SPACE_BUSY_KNOWN"; then
+        log "Kept Android emulator ${name}: could not check whether it is running"
+        safety_record_skip "$1" "could not check whether the emulator is running"
+        return 0
+      fi
+      if _large_items_avd_running "$name"; then
         log "Kept Android emulator ${name}: it is running"
         safety_record_skip "$1" "the emulator is running"
         return 0

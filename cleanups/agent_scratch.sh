@@ -30,10 +30,12 @@ if ! declare -f space_scan_rows >/dev/null 2>&1; then
 fi
 
 # _agent_scratch_days — the idle threshold: DAYS_OLD (default 3), raised to
-# cover the oldest running claude process.
+# cover the oldest running claude process. Prints nothing when the running
+# processes cannot be listed: then every directory is kept.
 _agent_scratch_days() {
-  local days="${DAYS_OLD:-3}" oldest
-  oldest="$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" ps -axo etime=,args= 2>/dev/null | awk '
+  local days="${DAYS_OLD:-3}" oldest procs
+  procs="$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" ps -axo etime=,args= 2>/dev/null)" || return 0
+  oldest="$(printf '%s\n' "$procs" | awk '
     { cmd = $2; sub(/.*\//, "", cmd); if (cmd != "claude") next
       d = (split($1, t, "-") == 2) ? t[1] + 1 : 1
       if (d > max) max = d }
@@ -73,7 +75,10 @@ _agent_scratch_keep_reason() {
   if [ ! -O "$dir" ] || [ -L "$dir" ]; then
     echo "not your directory"; return 0
   fi
-  reason="$(space_keep_reason_common "$dir" "${_AGENT_SCRATCH_DAYS:-3}")"
+  if [ -z "${_AGENT_SCRATCH_DAYS:-}" ]; then
+    echo "could not check for running claude sessions"; return 0
+  fi
+  reason="$(space_keep_reason_common "$dir" "$_AGENT_SCRATCH_DAYS")"
   if [ -n "$reason" ]; then
     echo "$reason"; return 0
   fi
@@ -124,7 +129,9 @@ clean_agent_scratch() {
     log "No agent scratch directories found."
     return 0
   fi
-  log "Idle threshold: ${_AGENT_SCRATCH_DAYS:-3} days (raised while an older claude session runs)."
+  if [ -n "${_AGENT_SCRATCH_DAYS:-}" ]; then
+    log "Idle threshold: ${_AGENT_SCRATCH_DAYS} days (raised while an older claude session runs)."
+  fi
   space_clean "$plan" _agent_scratch_keep_reason "Agent scratch" || rc=$?
 
   rc="$(handle_cleanup_rc "$rc")"

@@ -467,7 +467,7 @@ mdoctor/
 ├── uninstall.sh         # Uninstaller
 ├── doctor.sh            # Health check engine (20 on macOS / 18 on Linux)
 ├── cleanup.sh           # Cleanup engine (cleanup modules: 14 on macOS / 13 on Linux)
-├── lib/                 # Shared libraries (21 files)
+├── lib/                 # Shared libraries (22 files)
 │   ├── platform.sh      # OS/distro detection (macOS, Debian, Arch/Omarchy, etc.)
 │   ├── constants.sh     # Named thresholds/timeouts + truthy predicate
 │   ├── context.sh       # Module context contract (shared globals)
@@ -485,6 +485,7 @@ mdoctor/
 │   ├── help.sh          # usage_* renderers + shared flag parser
 │   ├── safety.sh        # Deletion safety primitives + whitelist policy
 │   ├── cleanup_scope.sh # Dev cache scope include/exclude config
+│   ├── space_scan.sh    # Shared scan: idle build output and agent scratch
 │   ├── clean_common.sh  # Single-module + interactive cleanup helpers
 │   ├── ui.sh            # Terminal style engine: output modes, theme, boxes, tables, meters
 │   ├── check_view.sh    # Styled check report (header, health box, attention table)

@@ -34,6 +34,7 @@ unset _SPACE_LIB_DIR
 SPACE_ROWS=""
 SPACE_PREVIEW_KB=0
 _SPACE_BUSY=""
+_SPACE_BUSY_KNOWN=false
 
 # space_scan_build_dirs — NUL-separated build output directories under the
 # project roots. A directory counts only when lib/safety.sh recognises it
@@ -94,9 +95,14 @@ space_scan_agent_dirs() {
 }
 
 # space_scan_snapshot — record what running programs use: every command
-# line, and the working directory of each of the user's processes.
+# line, and the working directory of each of the user's processes. BusyBox
+# ps knows neither -a nor -x and lists every process without them. When
+# neither spelling works the snapshot is unknown, and nothing is removed.
 space_scan_snapshot() {
-  _SPACE_BUSY="$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" ps -axo args= 2>/dev/null)" || true
+  _SPACE_BUSY_KNOWN=true
+  _SPACE_BUSY="$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" ps -axo args= 2>/dev/null)" ||
+    _SPACE_BUSY="$(mdoctor_timeout "$MDOCTOR_CMD_TIMEOUT_S" ps -o args 2>/dev/null)" ||
+    _SPACE_BUSY_KNOWN=false
   if command -v lsof >/dev/null 2>&1; then
     _SPACE_BUSY="${_SPACE_BUSY}"$'\n'"$(mdoctor_timeout "$MDOCTOR_NET_TIMEOUT_S" \
       lsof -w -a -u "$(id -u)" -d cwd -Fn 2>/dev/null | sed -n 's|^n\(/.*\)$|\1/|p')" || true
@@ -138,6 +144,9 @@ space_keep_reason_common() {
   fi
   if cleanup_scope_is_excluded "$dir"; then
     echo "excluded by cleanup scope"; return 0
+  fi
+  if ! is_truthy "$_SPACE_BUSY_KNOWN"; then
+    echo "could not check for running programs"; return 0
   fi
   if space_in_use "$dir"; then
     echo "in use by a running program"; return 0

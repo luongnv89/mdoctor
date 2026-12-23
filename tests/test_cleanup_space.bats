@@ -220,6 +220,32 @@ run_clean() {
   [ -z "$out" ] || fail "would scan $out"
 }
 
+@test "nothing is removed when the running programs cannot be listed" {
+  _project "$TMPHOME/Projects/r" Cargo.toml target
+  _blob "$MDOCTOR_AGENT_SCRATCH_ROOT/s/100/f.bin"
+  _blob "$TMPHOME/.android/avd/pixel.avd/userdata.img" 48
+  _age "$TMPHOME/Projects" "$MDOCTOR_AGENT_SCRATCH_ROOT"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$TMPHOME/stubs/ps"
+  chmod +x "$TMPHOME/stubs/ps"
+  run_clean -m build_artifacts --force --yes
+  assert_dir_exists "$TMPHOME/Projects/r/target"
+  assert_contains "$TMPHOME/out" "could not check for running programs"
+  run_clean -m agent_scratch --force --yes
+  assert_dir_exists "$MDOCTOR_AGENT_SCRATCH_ROOT/s/100"
+  run_clean -m large_items --items avd:pixel --force --yes
+  assert_dir_exists "$TMPHOME/.android/avd/pixel.avd"
+}
+
+@test "large_items keeps an Android emulator that is running" {
+  _blob "$TMPHOME/.android/avd/pixel.avd/userdata.img" 48
+  _blob "$TMPHOME/.android/avd/pixel_2.avd/userdata.img" 48
+  printf '#!/usr/bin/env bash\necho "/sdk/emulator/qemu-system-aarch64 -avd pixel"\n' >"$TMPHOME/stubs/ps"
+  chmod +x "$TMPHOME/stubs/ps"
+  run_clean -m large_items --items avd:pixel,avd:pixel_2 --force --yes
+  assert_dir_exists "$TMPHOME/.android/avd/pixel.avd"
+  [ ! -e "$TMPHOME/.android/avd/pixel_2.avd" ] || fail "the idle emulator was kept: $(cat "$TMPHOME/out")"
+}
+
 @test "agent_scratch keeps everything newer than the oldest running claude session" {
   _blob "$MDOCTOR_AGENT_SCRATCH_ROOT/s/100/f.bin"
   _age "$MDOCTOR_AGENT_SCRATCH_ROOT"
