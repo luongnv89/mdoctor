@@ -59,7 +59,7 @@ recommended first command.
 |---------|-------|-------------|
 | `mdoctor check` | `[SAFE]` | Run full system health audit (20 checks on macOS / 18 on Linux, read-only) |
 | `mdoctor check --json` | `[SAFE]` | JSON output for automation |
-| `mdoctor clean` | `[HIGH]` | Run system cleanup (dry-run by default, 11 on macOS / 10 on Linux) |
+| `mdoctor clean` | `[HIGH]` | Run system cleanup (dry-run by default, 14 on macOS / 13 on Linux) |
 | `mdoctor fix <target>` | `[SAFE]` | Preview common fixes (dry-run only, 9 on macOS / 2 on Linux) |
 | `mdoctor diagnose` | `[SAFE]` | Run active performance diagnosis (read-only — prints remedies, never runs them) |
 | `mdoctor info` | `[SAFE]` | Show system information summary |
@@ -194,13 +194,20 @@ non-tty without `--yes` or that variable refuses outright. The summary
 itself is informational, not an approval step.
 
 A full `mdoctor clean` runs every registered cleanup module:
-a step list of 11 on macOS / 10 on Linux. With `--force` that includes:
+a step list of 14 on macOS / 13 on Linux. With `--force` that includes:
 
 - `worktrees`: removes the git worktrees that are safe to delete (clean,
   unlocked, inactive for 7 days). Branches are kept, and anything in
   doubt is kept. Protect one with the cleanup whitelist or `git worktree lock`.
 - `reclaim`: removes stopped Docker containers and unused images.
   `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves them alone.
+- `build_artifacts`: removes project build output (Rust and Maven `target`,
+  SwiftPM `.build`, Flutter and Gradle `build`, `.dart_tool`, `.next`) that
+  git ignores and nothing has touched for 7 days. The next build recreates it.
+- `agent_scratch`: removes Claude Code scratch directories (`/tmp/claude-<uid>`)
+  idle for 3 days, unless a checkout in one has uncommitted or unpushed work.
+- `large_items`: only lists AI models, simulators, emulators, Docker volumes and
+  big tool caches. It deletes the ones you name, with `-m large_items --items`.
 - `downloads`: only lists large files, never deletes.
 
 Run a single module with `mdoctor clean -m <name>`, or pick several with
@@ -240,6 +247,9 @@ mdoctor clean -m worktrees           # scan git worktrees, list the safe-to-dele
 mdoctor clean -m worktrees --force   # remove them (git worktree remove; branches kept)
 mdoctor clean -m reclaim             # list safe worktrees, stopped containers, unused images + sizes
 mdoctor clean -m reclaim --force     # remove only the listed items, then report the total
+mdoctor clean -m build_artifacts     # idle project build output, with the reason for each one kept
+mdoctor clean -m large_items         # AI models, simulators, emulators, volumes: size + key of each
+mdoctor clean -m large_items --items ollama:qwen3:14b,avd:pixel --force   # delete those two
 ```
 
 Interactive cleanup selection:
@@ -254,7 +264,7 @@ mdoctor clean --interactive --force
 | Category | macOS | Linux (Debian / Arch) |
 |----------|-------|----------------|
 | **System** | `trash` [MED], `caches` [LOW], `logs` [MED], `downloads` [SAFE] (report-only), `crash_reports` [MED], `ios_backups` [HIGH] | `trash` [MED], `caches` [LOW], `logs` [MED], `downloads` [SAFE] (report-only), `crash_reports` [MED], `apt` [MED] (Debian) / `pacman` [MED] (Arch) |
-| **Software** | `browser` [LOW], `xcode` [MED], `dev_caches` [MED], `worktrees` [MED], `reclaim` [MED] | `browser` [LOW], `dev_caches` [MED], `worktrees` [MED], `reclaim` [MED] |
+| **Software** | `browser` [LOW], `xcode` [MED], `dev_caches` [MED], `worktrees` [MED], `reclaim` [MED], `build_artifacts` [MED], `agent_scratch` [MED], `large_items` [HIGH] (lists; deletes only what you name) | `browser` [LOW], `dev_caches` [MED], `worktrees` [MED], `reclaim` [MED], `build_artifacts` [MED], `agent_scratch` [MED], `large_items` [HIGH] (lists; deletes only what you name) |
 
 ### Fix
 
@@ -407,7 +417,7 @@ mdoctor update
 
 ## Configuration
 
-Override cleanup age thresholds (per-module defaults: 7 for logs/downloads/worktrees, 30 for crash_reports/xcode, 90 for ios_backups):
+Override cleanup age thresholds (per-module defaults: 3 for agent_scratch, 7 for logs/downloads/worktrees/build_artifacts, 30 for crash_reports/xcode, 90 for ios_backups):
 
 ```bash
 DAYS_OLD_OVERRIDE=14 mdoctor clean --force
@@ -420,7 +430,7 @@ Cleanup whitelist path override:
 MDOCTOR_CLEANUP_WHITELIST_FILE="$HOME/.config/mdoctor/cleanup_whitelist" mdoctor clean
 ```
 
-Cleanup scope path override (dev_caches stale `node_modules` scan and the `worktrees` repo scan):
+Cleanup scope path override (dev_caches stale `node_modules` scan, the `worktrees` repo scan and the `build_artifacts` project scan):
 
 ```bash
 MDOCTOR_CLEANUP_SCOPE_FILE="$HOME/.config/mdoctor/cleanup_scope.conf" mdoctor clean -m dev_caches
@@ -456,7 +466,7 @@ mdoctor/
 ├── install.sh           # One-line installer
 ├── uninstall.sh         # Uninstaller
 ├── doctor.sh            # Health check engine (20 on macOS / 18 on Linux)
-├── cleanup.sh           # Cleanup engine (cleanup modules: 11 on macOS / 10 on Linux)
+├── cleanup.sh           # Cleanup engine (cleanup modules: 14 on macOS / 13 on Linux)
 ├── lib/                 # Shared libraries (21 files)
 │   ├── platform.sh      # OS/distro detection (macOS, Debian, Arch/Omarchy, etc.)
 │   ├── constants.sh     # Named thresholds/timeouts + truthy predicate
@@ -503,7 +513,7 @@ mdoctor/
 │   ├── containers.sh    # Docker & containers
 │   ├── apt.sh           # APT package manager health (Debian Linux)
 │   └── pacman.sh        # pacman package manager health (Arch Linux)
-├── cleanups/            # Cleanup modules (13 files)
+├── cleanups/            # Cleanup modules (16 files)
 │   ├── trash.sh         # Trash cleanup
 │   ├── caches.sh        # User caches
 │   ├── logs.sh          # Old logs
@@ -515,6 +525,9 @@ mdoctor/
 │   ├── dev_caches.sh    # Developer dependency & package caches
 │   ├── worktrees.sh     # Git worktrees safe to delete
 │   ├── reclaim.sh       # Worktrees + stopped containers + unused images
+│   ├── build_artifacts.sh # Idle project build output
+│   ├── agent_scratch.sh # Idle Claude Code scratch directories
+│   ├── large_items.sh   # AI models, simulators, emulators, volumes (you choose)
 │   ├── apt.sh           # APT package cache cleanup + autoremove (Debian Linux)
 │   └── pacman.sh        # pacman package cache cleanup (Arch Linux)
 ├── fixes/               # Fix modules (11 files)

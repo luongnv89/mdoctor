@@ -202,7 +202,7 @@ EOF
 
   [ "${#ACTIONS[@]}" -eq 5 ]
   [[ "${ACTIONS[0]}" == *"no mdoctor module cleans this — make synced files online-only"* ]]
-  [[ "${ACTIONS[1]}" == *"no mdoctor module cleans this — run 'ollama list'"* ]]
+  [[ "${ACTIONS[1]}" == *"run 'mdoctor clean -m large_items' to see each item and choose"* ]]
   [[ "${ACTIONS[2]}" == *"uninstall Big.app if you no longer use it"* ]]
   [[ "${ACTIONS[3]}" == *"docker builder prune"* ]]
   [[ "${ACTIONS[4]}" == *"run 'mdoctor clean -m caches'"* ]]
@@ -218,8 +218,8 @@ EOF
   _storage_scan_home >/dev/null 2>&1
   _storage_emit_actions
   [ "${#ACTIONS[@]}" -eq 2 ]
-  [[ "${ACTIONS[0]}" == "~/.cache/huggingface"*"huggingface-cli delete-cache"* ]]
-  [[ "${ACTIONS[1]}" == "~/.cache/uv"*"uv cache prune"* ]]
+  [[ "${ACTIONS[0]}" == "~/.cache/huggingface"*"run 'mdoctor clean -m large_items' to see each item"* ]]
+  [[ "${ACTIONS[1]}" == "~/.cache/uv"*"run 'mdoctor clean -m dev_caches'"* ]]
 
   # Linux: 'clean -m caches' empties ~/.cache, so the parent is the one action.
   ACTIONS=(); STORAGE_FINDINGS=()

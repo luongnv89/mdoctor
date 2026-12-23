@@ -41,7 +41,8 @@ Single source of truth: `_mdoctor_allowed_deletion_roots()` in
 `lib/safety.sh`. This list mirrors it (regenerate by reading that
 function if they disagree — the code wins):
 
-- Temp: `${TMPDIR:-/tmp}`, `/tmp`, `/var/tmp`
+- Temp: `${TMPDIR:-/tmp}`, `/tmp` (`/private/tmp`, the directory it links
+  to on macOS), `/var/tmp`
 - Crash intake: `/var/crash`, `/var/lib/systemd/coredump`
 - macOS Trash / caches / logs / developer data: `~/.Trash`,
   `~/Library/Caches`, `~/Library/Logs`, `~/Library/Developer`,
@@ -54,9 +55,18 @@ function if they disagree — the code wins):
   `validate_deletion_path` and honors the cleanup whitelist; only this
   subdirectory is carved out, not the rest of `~/.mdoctor`)
 - Developer caches: `~/.cache`, `~/.npm`, `~/.yarn`, `~/.m2`,
-  `~/.gradle`, `~/.cargo`, `~/go`, `~/miniconda3`, `~/anaconda3`
+  `~/.gradle`, `~/.cargo`, `~/go`, `~/miniconda3`, `~/anaconda3`,
+  `~/Library/pnpm/store`
+- Android emulators: `~/.android/avd` (only emulators named with
+  `clean -m large_items --items`)
 - Stale `node_modules`: any `<project>/node_modules` under `$HOME`
   (basename rule — parents and siblings are never covered)
+- Project build output under `$HOME`: `target` beside `Cargo.toml` or
+  `pom.xml`, `.build` beside `Package.swift`, `build` beside
+  `pubspec.yaml` or `build.gradle(.kts)`, `.dart_tool` beside
+  `pubspec.yaml`, `.next` beside `next.config.*`. The directory itself
+  only; `build_artifacts` also requires that git ignores it and tracks
+  nothing in it, and that it is idle and not in use
 
 Deliberately excluded: `/home`, `/root`, `/opt`, `/srv`, `/mnt`,
 `/media`, `/usr/local/bin`, system-wide
@@ -136,6 +146,14 @@ the guarded helpers, so `validate_deletion_path` and the whitelist do
   references, since Docker refuses to remove it by ID. Running containers and volumes are never
   touched. Containers go first, and an image whose container could not
   be removed is kept.
+- `ollama rm <model>` / `xcrun simctl delete <UDID>` /
+  `docker volume rm <name>` — `cleanups/large_items.sh`. Run only for
+  items named with `--items` (or typed at the prompt), never by a full
+  clean and never from an environment variable. An unknown key stops the
+  run before anything is deleted. Booted simulators and volumes a
+  container uses are not offered, and no force flag is passed. Hugging
+  Face models, tool caches and Android emulators chosen the same way go
+  through `safe_remove`.
 
 All of these are additionally covered by the layer-2 confirmation gate
 (Task 0.5): an interactive `--force` asks `[y/N]` after the pre-flight
@@ -200,7 +218,10 @@ Path: `~/.config/mdoctor/cleanup_scope.conf`
 
 Use it to tune stale `node_modules` scanning in `dev_caches` and the
 repository search roots of `worktrees` (`INCLUDE_PATH` sets the roots,
-`EXCLUDE_GLOB` keeps a matching worktree).
+`EXCLUDE_GLOB` keeps a matching worktree). `build_artifacts` uses it too;
+without `INCLUDE_PATH` lines it also searches every other folder in your
+home directory that holds a git repository at most three levels down.
+`EXCLUDE_GLOB` applies to `agent_scratch` as well.
 
 Examples:
 
@@ -261,7 +282,8 @@ If you suspect an unwanted cleanup:
   and the confirmation gate constrain them.
 - Certain macOS-protected areas (SIP/read-only zones) may report permission-like failures.
 - On Linux, SELinux or AppArmor restrictions may cause similar permission-like failures.
-- Scope config currently targets stale `node_modules` behavior under `dev_caches` and the `worktrees` repo scan (not every cleanup module).
+- Scope config currently targets stale `node_modules` behavior under `dev_caches`, the `worktrees` repo scan, `build_artifacts` and `agent_scratch` (not every cleanup module).
+- Sizes come from `du`, which counts blocks shared by APFS clones once per copy. Clearing a uv cache, for example, can free much less than its listed size.
 
 ## Platform Differences
 

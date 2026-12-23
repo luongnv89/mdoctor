@@ -355,6 +355,24 @@ cmd_clean_preflight_summary_module() {
       reclaim_preflight
       total_kb=$((total_kb + RECLAIM_LISTED_KB))
       ;;
+    build_artifacts|agent_scratch)
+      if ! declare -f "${module}_preflight" >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/${module}.sh"
+      fi
+      # Records the plan the module acts on — bare call, as for reclaim.
+      "${module}_preflight" "  - %-30s %s"
+      total_kb=$((total_kb + SPACE_PREVIEW_KB))
+      ;;
+    large_items)
+      if ! declare -f large_items_preflight >/dev/null 2>&1; then
+        # shellcheck source=/dev/null
+        source "${MDOCTOR_DIR}/cleanups/large_items.sh"
+      fi
+      large_items_preflight
+      [ -z "${MDOCTOR_PREFLIGHT_STOP:-}" ] || return 0
+      total_kb=$((total_kb + LARGE_ITEMS_KB))
+      ;;
     *)
       _has_estimate=false
       ;;
@@ -622,12 +640,26 @@ cmd_clean_check_flags() {
     error "Use either --module or --interactive, not both."
     return 1
   fi
+  if [ -n "$MDOCTOR_LARGE_ITEMS" ] && [ "$4" != large_items ]; then
+    error "--items works only with -m large_items."
+    return 1
+  fi
   return 0
+}
+
+# cmd_clean_add_items KEYS — add the value of one --items to the choice.
+cmd_clean_add_items() {
+  if [ -z "$1" ]; then
+    error "--items requires one or more keys (KEY[,KEY])"
+    echo "Run 'mdoctor clean -m large_items' to see the keys." >&2
+    return 1
+  fi
+  MDOCTOR_LARGE_ITEMS="${MDOCTOR_LARGE_ITEMS}${MDOCTOR_LARGE_ITEMS:+,}$1"
 }
 
 cmd_clean() {
   local force=false module="" interactive=false saw_dry_run=false
-
+  MDOCTOR_LARGE_ITEMS="" # --items only; never inherited
   # Shared common-flag parser (Task 8.4): --debug/--help handled once.
   parse_common_args usage_clean "$@" || return 0
   set -- ${_COMMON_REST[@]+"${_COMMON_REST[@]}"}
@@ -650,6 +682,7 @@ cmd_clean() {
         [ -z "$module" ] || { error "-m/--module given more than once; run one module per command or use -i."; return 1; }
         module="$2"; shift 2 ;;
       --interactive|-i) interactive=true; shift ;;
+      --items) cmd_clean_add_items "${2:-}" || return 1; shift 2 ;;
       # Issue #264: flag form of MDOCTOR_ASSUME_YES; only the --force gate reads it.
       --yes|-y) MDOCTOR_ASSUME_YES=true; export MDOCTOR_ASSUME_YES; shift ;;
       --verbose) MDOCTOR_VERBOSE=true; export MDOCTOR_VERBOSE; shift ;;  # styled: full log lines
@@ -661,8 +694,7 @@ cmd_clean() {
   mdoctor_validate_days_env || return 2
 
   register_all_modules
-  local cleanup_list
-  cleanup_list="$(registry_names cleanup)"
+  local cleanup_list; cleanup_list="$(registry_names cleanup)"
   # Validate before version_line: a rejected name leaves stdout empty (#295).
   [ -z "$module" ] || cmd_clean_check_module "$cleanup_list" "$module" || return 1
   version_line

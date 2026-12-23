@@ -7,9 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `build_artifacts` cleanup module: removes project build output (Rust and Maven `target`, SwiftPM `.build`, Flutter and Gradle `build`, `.dart_tool`, Next.js `.next`) that git ignores and nothing has touched for 7 days, and lists what it keeps with the size and the reason. It searches the cleanup scope roots plus every other folder in the home directory that holds git repositories
+- `agent_scratch` cleanup module: removes Claude Code scratch directories under `/tmp/claude-<uid>` idle for 3 days, keeping any that is in use or holds uncommitted or unpushed work
+- `large_items` cleanup module: lists Hugging Face and Ollama models, iOS simulators, Android emulators, unused Docker volumes and large tool caches with their sizes, and deletes only the ones named with the new `clean --items KEY[,KEY]` option
+- `check -m storage` reports project build output and agent scratch files, and its actions name the module that clears each finding
 - The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
 
+### Changed
+- **Breaking:** a full `mdoctor clean --force` also runs `build_artifacts` and `agent_scratch`; `large_items` only lists there
+
 ### Fixed
+- `dev_caches` cleans a cache that is too large to size within the time limit, reporting its size as unknown. It used to skip it, so the largest uv caches were never cleaned
+- `dev_caches` can clear the macOS pnpm store (`~/Library/pnpm/store`), which the safety policy used to block
 - Card tag and Copy button labels on the landing page use the main text color, and the `[PASS]`/`[WARN]` text in the hero terminal uses darker colors in light mode, so their contrast there rises from about 4.4:1 (labels) and 2:1 (status text) to above the WCAG AA minimum of 4.5:1 (#312)
 - The landing page no longer scrolls sideways on phones: the long `git clone` command in the install card wraps instead of widening the page (#313)
 - `mdoctor update` names an invalid `MDOCTOR_UPDATE_REMOTE` (such as a URL) before it checks for a git checkout, so the update URL test also passes from a git worktree (#314)

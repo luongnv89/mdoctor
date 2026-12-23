@@ -156,6 +156,19 @@ export MDOCTOR_DU_TIMEOUT_S=30
 export MDOCTOR_FIND_TIMEOUT_S=30
 export MDOCTOR_DEV_FIND_TIMEOUT_S=60
 
+# Space scan (lib/space_scan.sh): build trees reach hundreds of thousands
+# of files, so its find and du calls get a longer cap than the probes above.
+# BUDGET is the total time the storage check spends sizing build output.
+export MDOCTOR_SPACE_FIND_TIMEOUT_S="${MDOCTOR_SPACE_FIND_TIMEOUT_S:-120}"
+export MDOCTOR_SPACE_DU_TIMEOUT_S="${MDOCTOR_SPACE_DU_TIMEOUT_S:-180}"
+export MDOCTOR_SPACE_BUDGET_S="${MDOCTOR_SPACE_BUDGET_S:-60}"
+export MDOCTOR_BUILD_SCAN_DEPTH="${MDOCTOR_BUILD_SCAN_DEPTH:-6}"
+# Smaller directories are counted but left alone: not worth a rebuild, and
+# it keeps SDK checkouts (a few KB of .dart_tool each) out of the list.
+export MDOCTOR_SPACE_MIN_KB="${MDOCTOR_SPACE_MIN_KB:-10240}"
+# large_items lists an item from this size up (512 MB).
+export MDOCTOR_LARGE_ITEM_MIN_KB="${MDOCTOR_LARGE_ITEM_MIN_KB:-524288}"
+
 # Issue #101 — time-capped network/daemon probes. Any call that can block
 # on a network round trip, a package registry, or a daemon socket gets one
 # of these caps; the default bucket is MDOCTOR_CMD_TIMEOUT_S.

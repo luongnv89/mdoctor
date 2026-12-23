@@ -188,12 +188,12 @@ _platform_sentinels() {
   assert_contains "$TMPHOME/engine-dry.out" "downloads: report only, never deletes"
   local want_total
   if is_macos; then
-    want_total=11
+    want_total=14
   elif is_debian || is_arch; then
-    want_total=10
+    want_total=13
   else
     # Third lane (e.g. Alpine): no distro package module in CLEANUP_STEPS.
-    want_total=9
+    want_total=12
   fi
   grep -q "➤ \[[0-9]*/${want_total}\]" "$TMPHOME/engine-dry.out" \
     || fail "expected ${want_total} progress steps in engine dry-run"

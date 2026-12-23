@@ -185,7 +185,17 @@ run_single_cleanup_module() {
     # pre-flight and the confirmation prompt (--yes cannot bypass it).
     cleanup_whitelist_force_gate || return 1
     export DRY_RUN=false
+    # A pre-flight sets it when there is nothing to confirm (large_items):
+    # "cancel" (nothing chosen) or "error" (an unknown item).
+    MDOCTOR_PREFLIGHT_STOP=""
     cmd_clean_preflight_summary_module "$selected_module" "$summary_days"
+    case "$MDOCTOR_PREFLIGHT_STOP" in
+      cancel)
+        MDOCTOR_CLEAN_CANCELLED=true
+        return "${MDOCTOR_RC_CANCELLED:-10}"
+        ;;
+      error) return 1 ;;
+    esac
     # Confirmation gate (Task 0.5): y/N prompt, or refusal on a
     # non-tty unless MDOCTOR_ASSUME_YES=true.
     # Issue #288: the gate's code is returned as is — MDOCTOR_RC_CANCELLED
@@ -206,8 +216,10 @@ run_single_cleanup_module() {
     # The estimator lives in mdoctor; without it (this lib sourced alone)
     # the summary simply omits the estimate.
     MDOCTOR_MODULE_ESTIMATE_KB=""
+    MDOCTOR_PREFLIGHT_STOP=""
     if declare -f cmd_clean_preflight_summary_module >/dev/null 2>&1; then
       cmd_clean_preflight_summary_module "$selected_module" "$summary_days" >/dev/null
+      [ "$MDOCTOR_PREFLIGHT_STOP" != error ] || return 1
     fi
   fi
 

@@ -33,6 +33,9 @@ mdoctor clean --force        # Actually free disk space
 | Clean dev dependency/tool caches (npm, pip, uv, Yarn, Gradle, Homebrew, Docker) | `mdoctor clean -m dev_caches --force` | Both |
 | Remove git worktrees that are safe to delete (branches kept) | `mdoctor clean -m worktrees --force` | Both |
 | Reclaim space from safe worktrees, stopped Docker containers and unused images in one run | `mdoctor clean -m reclaim --force` | Both |
+| Remove build output of idle projects (Rust, Swift, Flutter, Gradle, Maven, Next.js) | `mdoctor clean -m build_artifacts --force` | Both |
+| Remove idle Claude Code scratch directories | `mdoctor clean -m agent_scratch --force` | Both |
+| Review AI models, simulators, emulators and Docker volumes, then delete the ones you name | `mdoctor clean -m large_items` | Both |
 | Clean the APT package cache | `mdoctor clean -m apt --force` | Linux only |
 | Clean the pacman package cache | `mdoctor clean -m pacman --force` | Linux only |
 | Clean Xcode bloat (DerivedData, archives, simulators) | `mdoctor clean -m xcode --force` | macOS only |
@@ -118,9 +121,9 @@ mdoctor clean --force        # Actually free disk space
 
 Cleanup modules are risk-rated (`[SAFE]` modules only report — they never delete). Dry-run by default — add `--force` to actually delete.
 
-The registered cleanup set is platform-filtered: 11 on macOS / 10 on Linux (`mdoctor list` shows the live set for your machine).
+The registered cleanup set is platform-filtered: 14 on macOS / 13 on Linux (`mdoctor list` shows the live set for your machine).
 
-A full `mdoctor clean` runs every registered module: a step list of 11 on macOS / 10 on Linux. In that run `worktrees` handles the git worktrees and `reclaim` covers only Docker (stopped containers, unused images); `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone. `downloads` only reports. Run one module with `mdoctor clean -m <name>`, or pick with `mdoctor clean --interactive` (its `all` choice skips `reclaim`, which overlaps `worktrees` and `dev_caches`).
+A full `mdoctor clean` runs every registered module: a step list of 14 on macOS / 13 on Linux. In that run `worktrees` handles the git worktrees and `reclaim` covers only Docker (stopped containers, unused images); `MDOCTOR_DOCKER_SAFE_PRUNE=false` leaves Docker alone. `downloads` and `large_items` only report. Run one module with `mdoctor clean -m <name>`, or pick with `mdoctor clean --interactive` (its `all` choice skips `reclaim`, which overlaps `worktrees` and `dev_caches`).
 
 The run ends with the modules cleaned and their change counts, then each failed operation with its reason and a `Fix:` line: what to check, and the exact command to run by hand.
 
@@ -139,9 +142,12 @@ The run ends with the modules cleaned and their change counts, then each failed 
 | `xcode` | Xcode DerivedData, archives, unavailable simulators; lists simulators on older runtimes with their size and removes them only with `MDOCTOR_ALLOW_SIMULATOR_PRUNE=true` | macOS only |
 | `worktrees` | Linked git worktrees that are safe to delete (clean, unlocked, inactive `DAYS_OLD` days, default 7; only regenerable ignored files), found via the repos under the cleanup scope roots. Uses `git worktree remove` without `--force`; branches are kept | Both |
 | `reclaim` | In one run: the worktrees `worktrees` would remove, stopped or never-started Docker containers, and Docker images no remaining container uses. Lists each item with its size, per-category subtotals and a total; `--force` removes only listed items a fresh scan still reports (`docker container rm` / `docker image rm` without `-f`, containers first), then reports the sum removed. Running containers and volumes are never touched; without Docker, or with the daemon down, only worktrees run | Both |
+| `build_artifacts` | Build output directories (`target`, `.build`, `build`, `.dart_tool`, `.next`) beside the matching project file, ignored by git, holding no tracked file, unchanged for `DAYS_OLD` days (default 7) and not in use. Every one it keeps is listed with its size and the reason. Searches the cleanup scope roots, plus every other folder in the home directory that holds git repositories | Both |
+| `agent_scratch` | Claude Code session directories under `/tmp/claude-<uid>` unchanged for `DAYS_OLD` days (default 3) and since the oldest running `claude` process started. Kept when in use, or when a checkout inside has uncommitted files or unpushed commits | Both |
+| `large_items` | Lists items of 512 MB or more, each with its size and a key: Hugging Face and Ollama models, shut down iOS simulators, Android emulators, Docker volumes no container uses, and on macOS other tool caches in `~/.cache`. Deletes only the keys given with `--items KEY[,KEY] --force`, or the numbers you type when `--force` runs in a terminal. A full clean only lists | Both |
 
 ```bash
-mdoctor clean                        # Dry-run the full-clean step list (11 on macOS / 10 on Linux)
+mdoctor clean                        # Dry-run the full-clean step list (14 on macOS / 13 on Linux)
 mdoctor clean --dry-run              # Same dry-run, stated explicitly
 mdoctor clean --force                # Same step list for real (asks to confirm)
 mdoctor clean -m caches              # Dry-run one module
@@ -222,7 +228,7 @@ Heavier operations (both platforms): `mdoctor benchmark` runs disk, network and 
 
 **Preview before deleting** — `mdoctor clean` runs in dry-run mode by default on both platforms. Review the output, then re-run with `--force` to actually delete.
 
-**Change the age threshold** — Cleanup modules each ship their own documented default (7 days for logs/downloads/worktrees, 30 for crash_reports and the macOS only `xcode` module, 90 for the macOS only `ios_backups` module). Override every module at once with:
+**Change the age threshold** — Cleanup modules each ship their own documented default (3 days for agent_scratch, 7 for logs/downloads/worktrees/build_artifacts, 30 for crash_reports and the macOS only `xcode` module, 90 for the macOS only `ios_backups` module). Override every module at once with:
 
 ```bash
 DAYS_OLD_OVERRIDE=14 mdoctor clean --force        # Override all module age thresholds

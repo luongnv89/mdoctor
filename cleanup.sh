@@ -59,6 +59,12 @@ source "${SCRIPT_DIR}/cleanups/dev_caches.sh"
 source "${SCRIPT_DIR}/cleanups/reclaim.sh"
 # The worktrees step covers reclaim's worktree half (cleanups/reclaim.sh).
 _RECLAIM_FULL_RUN=true
+source "${SCRIPT_DIR}/lib/space_scan.sh"
+source "${SCRIPT_DIR}/cleanups/build_artifacts.sh"
+source "${SCRIPT_DIR}/cleanups/agent_scratch.sh"
+source "${SCRIPT_DIR}/cleanups/large_items.sh"
+# A full run lists the large items and never deletes one.
+_LARGE_ITEMS_FULL_RUN=true
 if is_debian; then
   source "${SCRIPT_DIR}/cleanups/apt.sh"
 fi
@@ -134,7 +140,7 @@ CLEANUP_STEPS=(trash caches logs downloads crash_reports)
 if is_macos; then
   CLEANUP_STEPS+=(ios_backups xcode)
 fi
-CLEANUP_STEPS+=(browser worktrees reclaim dev_caches)
+CLEANUP_STEPS+=(browser worktrees reclaim dev_caches build_artifacts agent_scratch large_items)
 if is_debian; then
   CLEANUP_STEPS+=(apt)
 fi
@@ -183,10 +189,12 @@ cleanup_force_preflight_summary() {
   echo
   echo "${BOLD:-}${YELLOW:-}== Pre-flight Safety Summary (force mode) ==${RESET:-}"
 
-  # downloads only reports, so a destructive pre-flight never names it.
+  # downloads and large_items only report here, so a destructive pre-flight
+  # never names them.
   local _m _touched=""
   for _m in "${CLEANUP_STEPS[@]}"; do
-    [ "$_m" = downloads ] || _touched="${_touched}${_touched:+, }${_m}"
+    case "$_m" in downloads|large_items) continue ;; esac
+    _touched="${_touched}${_touched:+, }${_m}"
   done
   echo "Modules touched: ${_touched}"
   echo "Touched targets:"
@@ -285,6 +293,11 @@ cleanup_force_preflight_summary() {
   total_kb=$((total_kb + WORKTREE_PREVIEW_KB))
   reclaim_preflight || true
   total_kb=$((total_kb + RECLAIM_LISTED_KB))
+
+  build_artifacts_preflight "  - %-30s %s"
+  total_kb=$((total_kb + SPACE_PREVIEW_KB))
+  agent_scratch_preflight "  - %-30s %s"
+  total_kb=$((total_kb + SPACE_PREVIEW_KB))
 
   # Docker tiers (issue #260): the safe tier with its reclaim estimate,
   # then the opt-in volume tier — shared with the dev_caches pre-flight.
@@ -483,6 +496,16 @@ main() {
 
   step "Developer caches cleanup"
   _cleanup_run_module dev_caches clean_dev_caches
+
+  step "Project build output cleanup"
+  _cleanup_run_module build_artifacts clean_build_artifacts
+
+  step "Agent scratch cleanup"
+  _cleanup_run_module agent_scratch clean_agent_scratch
+
+  # Report-only here: items are deleted by `clean -m large_items --items`.
+  step "Listing large items to review"
+  _cleanup_run_module large_items clean_large_items report-only
 
   if is_debian; then
     step "APT cache cleanup"

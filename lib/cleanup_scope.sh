@@ -70,7 +70,9 @@ load_cleanup_scope() {
     return 0
   fi
 
-  ensure_cleanup_scope_file
+  # `mdoctor check` is read-only: it sets _MDOCTOR_SCOPE_READONLY so that
+  # reading the scope never creates the file.
+  is_truthy "${_MDOCTOR_SCOPE_READONLY:-false}" || ensure_cleanup_scope_file
 
   _MDOCTOR_SCOPE_INCLUDE_PATHS=()
   _MDOCTOR_SCOPE_EXCLUDE_GLOBS=()
@@ -128,16 +130,48 @@ load_cleanup_scope() {
 # failure is non-fatal: cleanup.sh runs under set -euo pipefail.
 cleanup_scope_get_search_dirs() {
   load_cleanup_scope
-
-  local d key s
-  local -a seen=()
   {
     if [ "${#_MDOCTOR_SCOPE_INCLUDE_PATHS[@]}" -gt 0 ]; then
       printf '%s\n' "${_MDOCTOR_SCOPE_INCLUDE_PATHS[@]}"
     else
       _mdoctor_scope_default_dirs
     fi
-  } | while IFS= read -r d; do
+  } | _cleanup_scope_dedupe_dirs
+}
+
+# cleanup_scope_get_project_roots — the roots of the build output scan:
+# INCLUDE_PATH lines when configured; else the default candidates plus every
+# other folder in the home directory that holds a git repository at most
+# three levels down, so ~/buildspace is found without configuration. Hidden
+# folders and the ones macOS guards with a privacy prompt are left out.
+cleanup_scope_get_project_roots() {
+  load_cleanup_scope
+  if [ "${#_MDOCTOR_SCOPE_INCLUDE_PATHS[@]}" -gt 0 ]; then
+    cleanup_scope_get_search_dirs
+    return 0
+  fi
+  local d
+  {
+    _mdoctor_scope_default_dirs
+    for d in "${HOME}"/*/; do
+      d="${d%/}"
+      if [ ! -d "$d" ] || [ -L "$d" ]; then continue; fi
+      case "${d##*/}" in
+        Applications|Desktop|Documents|Downloads|Library|Movies|Music|Pictures|Public) continue ;;
+      esac
+      if [ -n "$(find "$d" -maxdepth 3 -name node_modules -prune -o -name .git -print -quit 2>/dev/null)" ]; then
+        printf '%s\n' "$d"
+      fi
+    done
+  } | _cleanup_scope_dedupe_dirs
+}
+
+# _cleanup_scope_dedupe_dirs — copy stdin's directory lines, each physical
+# directory once (see cleanup_scope_get_search_dirs).
+_cleanup_scope_dedupe_dirs() {
+  local d key s
+  local -a seen=()
+  while IFS= read -r d; do
     [ -z "$d" ] && continue
     key="$(stat -Lc '%d:%i' "$d" 2>/dev/null || stat -Lf '%d:%i' "$d" 2>/dev/null || true)"
     if [ -n "$key" ]; then

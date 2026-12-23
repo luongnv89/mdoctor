@@ -38,6 +38,14 @@ if ! declare -f _preflight_find_entries >/dev/null 2>&1; then
   unset _MDOCTOR_MODULE_DIR
 fi
 
+if ! declare -f space_scan_build_dirs >/dev/null 2>&1; then
+  _MDOCTOR_MODULE_DIR="${BASH_SOURCE[0]%/*}"
+  [ "$_MDOCTOR_MODULE_DIR" = "${BASH_SOURCE[0]}" ] && _MDOCTOR_MODULE_DIR="."
+  # shellcheck source=/dev/null
+  source "${_MDOCTOR_MODULE_DIR}/../lib/space_scan.sh"
+  unset _MDOCTOR_MODULE_DIR
+fi
+
 _scan_dir_for_hogs() {
   local dir="$1"
   local limit="${2:-5}"
@@ -328,27 +336,27 @@ _storage_report_tree() {
 
 # _storage_action_hint LABEL — what frees a finding's space:
 # "module:<command>" when an mdoctor cleanup module cleans it on this
-# platform, else "manual:<suggestion>" (issue #265). Labels keep the
+# platform, "choose:<command>" when a module lists the items to pick from, else "manual:<suggestion>" (issue #265). Labels keep the
 # literal "~" the report prints.
 # shellcheck disable=SC2088  # the patterns match the literal "~" in labels
 _storage_action_hint() {
   local label="$1"
   case "$label" in
-    "~/.cache/huggingface"*)
-      echo "manual:run 'huggingface-cli delete-cache' to remove models you no longer use" ;;
-    "~/.cache/uv"*)
-      echo "manual:run 'uv cache prune' (or 'uv cache clean' to empty it)" ;;
-    "~/.cache/pre-commit"*)
-      echo "manual:run 'pre-commit gc' (or 'pre-commit clean' to empty it)" ;;
-    "~/.cache/puppeteer"*)
-      echo "manual:delete the browser builds you no longer need under ~/.cache/puppeteer" ;;
-    "~/.cache/pip"|"~/.cache/yarn")
+    "Build output"*)
+      echo "module:mdoctor clean -m build_artifacts" ;;
+    "Agent scratch"*)
+      echo "module:mdoctor clean -m agent_scratch" ;;
+    "~/.cache/huggingface"*|"~/.ollama"*|"~/.android"|"~/Library/Developer/CoreSimulator"*|"Docker volumes")
+      echo "choose:mdoctor clean -m large_items" ;;
+    "~/.cache/uv"*|"~/.cache/pre-commit"*|"~/.cache/puppeteer"*|"~/.cache/pip"|"~/.cache/yarn")
       echo "module:mdoctor clean -m dev_caches" ;;
     "~/.cache"|"~/.cache/"*)
       if is_linux; then
         echo "module:mdoctor clean -m caches"
-      else
+      elif [ "$label" = "~/.cache" ]; then
         echo "manual:delete the caches of tools you no longer use under ${label}"
+      else
+        echo "choose:mdoctor clean -m large_items"
       fi ;;
     "~/.npm"|"~/.yarn"|"~/.yarn/"*)
       echo "module:mdoctor clean -m dev_caches" ;;
@@ -358,8 +366,6 @@ _storage_action_hint() {
       else
         echo "manual:review ${label} and remove what you no longer need"
       fi ;;
-    "~/.ollama"*)
-      echo "manual:run 'ollama list', then 'ollama rm <model>' for models you no longer use" ;;
     "~/.Trash")
       if is_macos; then
         echo "module:mdoctor clean -m trash"
@@ -374,8 +380,6 @@ _storage_action_hint() {
       else
         echo "manual:review ${label} and remove what you no longer need"
       fi ;;
-    "~/Library/Developer/CoreSimulator"*)
-      echo "manual:run 'xcrun simctl delete unavailable', then delete simulators you no longer use in Xcode" ;;
     "~/Library/Containers/com.docker.docker"*|"~/.docker"*)
       echo "manual:prune Docker data (see the Docker reclaimable sizes above), then shrink the disk image in Docker Desktop settings" ;;
     "~/Library/CloudStorage"*)
@@ -384,8 +388,6 @@ _storage_action_hint() {
       echo "manual:run 'docker image prune -a' to remove images no container uses" ;;
     "Docker containers")
       echo "manual:run 'docker container prune' to remove stopped containers" ;;
-    "Docker volumes")
-      echo "manual:run 'docker volume prune' to remove unused volumes (their data is lost; check first)" ;;
     "Docker build cache")
       echo "manual:run 'docker builder prune' to remove the build cache" ;;
     "node_modules"*|"Cargo registry"*|"Go packages"*|"Maven repository"*|"Gradle caches"*)
@@ -415,6 +417,8 @@ _storage_emit_actions() {
     case "$hint" in
       module:*)
         add_action "${label} (${hr}): run '${hint#module:}' — up to ${hr} reclaimable" ;;
+      choose:*)
+        add_action "${label} (${hr}): run '${hint#choose:}' to see each item and choose what to delete — up to ${hr} reclaimable" ;;
       *)
         add_action "${label} (${hr}): no mdoctor module cleans this — ${hint#manual:}; up to ${hr} reclaimable" ;;
     esac
@@ -559,7 +563,9 @@ _storage_scan_home() {
   local cache_dir="${HOME}/.cache"
   if [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ]; then
     # shellcheck disable=SC2088  # display label keeps the literal tilde
-    _storage_report_tree "~/.cache" "$cache_dir" 5
+    # A cache of millions of small files (uv) outlasts the normal du cap and
+    # would be left out without a word.
+    MDOCTOR_DU_TIMEOUT_S="$MDOCTOR_SPACE_DU_TIMEOUT_S" _storage_report_tree "~/.cache" "$cache_dir" 5
   fi
 
   local skip=" .cache .docker .cargo .m2 .gradle "
@@ -645,6 +651,46 @@ _storage_scan_nodedeps() {
   fi
   (( STORAGE_DEP_NM_KB > 0 )) || return 0
   _storage_report "node_modules (${STORAGE_DEP_NM_COUNT} found)" "$STORAGE_DEP_NM_KB" 0 || true
+}
+
+# _storage_scan_build_artifacts — build output of the projects (target,
+# .build, build, …), the largest named. Sizing stops after
+# MDOCTOR_SPACE_BUDGET_S; the total is then a minimum and says so.
+_storage_scan_build_artifacts() {
+  status_info "Scanning project build output..."
+  local dir kb n=0 total=0 unsized=0 rows="" start="$SECONDS" label note=""
+  while IFS= read -r -d '' dir; do
+    n=$((n + 1))
+    if [ $((SECONDS - start)) -lt "$MDOCTOR_SPACE_BUDGET_S" ] && kb=$(_dir_size_kb "$dir"); then
+      total=$((total + kb))
+      rows="${rows}${kb}"$'\t'"${dir}"$'\n'
+    else
+      unsized=$((unsized + 1))
+    fi
+  done < <(_MDOCTOR_SCOPE_READONLY=true; space_scan_build_dirs)
+  [ "$n" -gt 0 ] || return 0
+  [ "$unsized" -eq 0 ] || note=", ${unsized} not sized in time"
+  label="Build output (${n} found${note})"
+  _storage_report "$label" "$total" || return 0
+  while IFS=$'\t' read -r kb dir; do
+    if [ -n "$kb" ] && [ "$kb" -ge "$MDOCTOR_REPORT_WARN_KB" ]; then
+      status_info "  └─ $(space_display "$dir"): $(kb_to_human "$kb")"
+    fi
+  done < <(printf '%s' "$rows" | sort -rn | head -n 5)
+}
+
+# _storage_scan_agent_scratch — Claude Code's scratch files under /tmp.
+_storage_scan_agent_scratch() {
+  local base kb rc=0
+  base="$(space_agent_scratch_root)"
+  [ -n "$base" ] || return 0
+  kb=$(MDOCTOR_DU_TIMEOUT_S="$MDOCTOR_SPACE_DU_TIMEOUT_S" _dir_size_kb "$base") || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    _storage_report "Agent scratch (${base})" "$kb" || true
+  else
+    status_warn "Agent scratch (${base}): could not determine"
+  fi
+  return 0
 }
 
 # _storage_default_static_caches — single delimited label|path list for the
@@ -768,6 +814,8 @@ check_storage() {
 
   _storage_scan_nodedeps "${search_dirs[@]+"${search_dirs[@]}"}"
   _storage_scan_devcaches "${search_dirs[@]+"${search_dirs[@]}"}"
+  _storage_scan_build_artifacts
+  _storage_scan_agent_scratch
 
   # ── Summary ──
   echo
