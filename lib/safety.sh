@@ -977,6 +977,17 @@ validate_deletion_path() {
   return 0
 }
 
+# is_deletable_path PATH — true when validate_deletion_path accepts PATH.
+# For previews: a rejection is an answer here, not an error, so the
+# subshell mutes _safety_error and nothing reaches a log or the ledger.
+is_deletable_path() {
+  (
+    # shellcheck disable=SC2329 # called by validate_deletion_path
+    _safety_error() { :; }
+    validate_deletion_path "${1-}"
+  )
+}
+
 safe_remove() {
   local path="${1-}"
   local allow_symlink=false

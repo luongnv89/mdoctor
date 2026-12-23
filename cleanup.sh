@@ -237,9 +237,11 @@ cleanup_force_preflight_summary() {
 
   preflight_target_line "$log_dir" "$logs_kb" "" "  - %-45s" "${log_dir} (files older than ${days}d)"
 
-  # Platform-specific crash dirs
+  # Platform-specific crash dirs. The run skips the ones outside the
+  # deletion roots (issue #308), so they are neither sized nor named.
   local crash_dir crash_kb
   while IFS= read -r crash_dir; do
+    is_deletable_path "$crash_dir" || continue
     crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
     total_kb=$((total_kb + ${crash_kb:-0}))
     preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-45s" "$crash_dir"
