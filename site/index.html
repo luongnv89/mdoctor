@@ -22,6 +22,8 @@
   --secondary-foreground: 240 10% 3.9%;
   --accent: 240 4.8% 95.9%;
   --accent-foreground: 240 10% 3.9%;
+  --success: 142 72% 29%;
+  --warning: 35 92% 33%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 0 0% 100%;
   --border: 240 5.9% 90%;
@@ -43,6 +45,8 @@ html.dark {
   --secondary-foreground: 0 0% 95%;
   --accent: 240 33% 19%;
   --accent-foreground: 0 0% 95%;
+  --success: 142 71% 45%;
+  --warning: 45 93% 47%;
   --destructive: 0 62.8% 30.6%;
   --destructive-foreground: 0 0% 100%;
   --border: 240 33% 22%;
@@ -150,12 +154,12 @@ a:hover { text-decoration: underline; }
 .copy-btn {
   position: absolute; top: 8px; right: 12px; background: hsl(var(--muted));
   border: 1px solid hsl(var(--border)); border-radius: 4px; padding: 4px 10px;
-  font-size: 0.72rem; font-weight: 600; color: hsl(var(--muted-foreground));
+  font-size: 0.72rem; font-weight: 600; color: hsl(var(--foreground));
   cursor: pointer; transition: background .15s ease;
 }
-.copy-btn:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
+.copy-btn:hover { background: hsl(var(--accent)); border-color: hsl(var(--muted-foreground)); }
 .copy-btn.copied { background: #22c55e; color: #fff; border-color: #22c55e; }
-.ok { color: #22c55e; } .warn { color: #eab308; } .dim { color: hsl(var(--muted-foreground)); }
+.ok { color: hsl(var(--success)); } .warn { color: hsl(var(--warning)); } .dim { color: hsl(var(--muted-foreground)); }
 /* Sections */
 section.block { padding: 72px 0; border-top: 1px solid hsl(var(--border)); }
 .kicker { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: hsl(var(--primary)); margin: 0 0 12px; }
@@ -186,7 +190,7 @@ p.lead { color: hsl(var(--muted-foreground)); font-size: 1.1rem; max-width: 62ch
 .card p .mono { overflow-wrap: anywhere; }
 .card ul { margin: 0; padding-left: 18px; color: hsl(var(--muted-foreground)); font-size: 0.95rem; }
 .card li + li { margin-top: 8px; }
-.card .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; border-radius: 4px; padding: 2px 8px; margin-bottom: 10px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.card .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; border-radius: 4px; padding: 2px 8px; margin-bottom: 10px; background: hsl(var(--muted)); color: hsl(var(--foreground)); }
 /* Steps */
 .steps { counter-reset: step; display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 820px) { .steps { grid-template-columns: 1fr; } }

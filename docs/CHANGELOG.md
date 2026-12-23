@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
 
 ### Fixed
+- Card tag and Copy button labels on the landing page use the main text color, and the `[PASS]`/`[WARN]` text in the hero terminal uses darker colors in light mode, so their contrast there rises from about 4.4:1 (labels) and 2:1 (status text) to above the WCAG AA minimum of 4.5:1 (#312)
 - The landing page no longer scrolls sideways on phones: the long `git clone` command in the install card wraps instead of widening the page (#313)
 - `mdoctor update` names an invalid `MDOCTOR_UPDATE_REMOTE` (such as a URL) before it checks for a git checkout, so the update URL test also passes from a git worktree (#314)
 - The forced clean pre-flight (full run and `-m crash_reports`) no longer lists `/Library/Logs/DiagnosticReports` under "Touched targets" or counts its files in the estimated reclaim size: it leaves out every crash directory mdoctor never deletes from (#308)
