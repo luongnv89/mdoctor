@@ -437,18 +437,13 @@ jobs:
           if-no-files-found: error
 
   release-sanity:
-    # Issue #70: the install/uninstall round trip runs on both Ubuntu and
-    # macOS (v3.0.0 is the cross-platform release; the uninstaller has a
-    # platform-sensitive sudo fallback). fail-fast is off so each OS lane
-    # reports its own result.
-    name: Release Sanity (${{ matrix.os }})
+    # Issue #70: the install/uninstall round trip on a runner of its own.
+    # Ubuntu only: the Test (macOS) lanes run the same test file, and a
+    # second macOS job was often cancelled while waiting for a runner.
+    name: Release Sanity (ubuntu-24.04)
     timeout-minutes: 10
-    runs-on: ${{ matrix.os }} # Task 2.4: pinned images (matrix)
+    runs-on: ubuntu-24.04 # Task 2.4: pinned image
     needs: [lint, test, test-linux]
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-      fail-fast: false
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -464,21 +459,9 @@ jobs:
       - name: Fetch release tags for stable-channel install
         run: git fetch --depth=1 origin "+refs/tags/v*:refs/tags/v*"
 
-      # Same GNU-timeout provisioning as the Test (macOS) lanes above:
-      # tests/run.sh wraps each .bats file in a timeout watchdog and
-      # macOS ships no GNU timeout, so without this a single hung file
-      # blocks the job until the runner kills it — with no logs.
-      - name: Install GNU timeout (coreutils, timeout only)
-        if: runner.os == 'macOS'
-        run: |
-          brew install coreutils
-          mkdir -p "$RUNNER_TEMP/ci-timeout-bin"
-          ln -sf "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/ci-timeout-bin/timeout"
-          echo "$RUNNER_TEMP/ci-timeout-bin" >> "$GITHUB_PATH"
-
       # Issue #70: the installer/uninstaller round trip lives in
       # tests/test_installer.bats (same env overrides as the old inline
-      # block) so it runs locally and on both OS lanes instead of as
+      # block) so it runs locally and in every test lane instead of as
       # CI-only shell. Stable-channel tag coverage stays in
       # test_release_tags.bats, which runs in the test lanes above.
       - name: Installer/uninstaller round trip

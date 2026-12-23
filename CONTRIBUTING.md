@@ -345,7 +345,7 @@ Run the same gates CI runs — every lane below lives in
 | `./tests/run.sh` under kcov | **Coverage (kcov)** — enforces the `COVERAGE_MIN` floor |
 
 Two lanes have no local equivalent: **Release Sanity** (installer
-round trip on Ubuntu + macOS) and **Installer (curl-pipe)**. See
+round trip on Ubuntu) and **Installer (curl-pipe)**. See
 `docs/DEVELOPMENT.md` "CI lanes map to local commands" for the full
 list, including the `bash:3.2` and Ubuntu `docker run` recipes for
 reproducing the other-platform lanes locally.
