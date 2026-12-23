@@ -246,6 +246,77 @@ _sets_for() {
   case "$out" in *"Skipped targets"*|*"then retry"*) fail "$out" ;; esac
 }
 
+# _crash_tree — copy the CLI to $TMPHOME/tree with the macOS crash layout on
+# any host: a per-user directory in scope, plus one the run cannot delete
+# from. Each holds an old report.
+_crash_tree() {
+  local dir stamp=202001010000
+  CRASH_IN="$TMPHOME/Library/Logs/DiagnosticReports"
+  CRASH_OUT="$TMPHOME/Documents/SystemReports"
+  mkdir -p "$TMPHOME/tree" "$CRASH_OUT"
+  cp -R mdoctor cleanup.sh lib cleanups checks fixes "$TMPHOME/tree/"
+  cat >>"$TMPHOME/tree/lib/platform.sh" <<'STUB'
+platform_crash_dirs() { printf '%s\n' "$HOME/Library/Logs/DiagnosticReports" "$HOME/Documents/SystemReports"; }
+STUB
+  for dir in "$CRASH_IN" "$CRASH_OUT"; do
+    dd if=/dev/zero of="$dir/old.crash" bs=1024 count=4096 2>/dev/null
+    touch -t "$stamp" "$dir/old.crash"
+  done
+}
+
+# _crash_preflight full|module — the forced pre-flight alone, into
+# $TMPHOME/out: the full run stops after it, and the module run is refused
+# at the confirmation (no terminal, no --yes).
+_crash_preflight() {
+  if [ "$1" = full ]; then
+    HOME="$TMPHOME" MDOCTOR_PREFLIGHT_ONLY=true "$TMPHOME/tree/cleanup.sh" --force \
+      </dev/null >"$TMPHOME/out" 2>&1
+  else
+    HOME="$TMPHOME" MDOCTOR_ASSUME_YES=false "$TMPHOME/tree/mdoctor" clean -m crash_reports --force \
+      </dev/null >"$TMPHOME/out" 2>&1 || true
+  fi
+  assert_contains "$TMPHOME/out" "Estimated reclaim size:"
+  assert_file_exists "$CRASH_IN/old.crash"
+}
+
+@test "the full pre-flight lists only crash directories in scope (issue #308)" {
+  _crash_tree
+  _crash_preflight full
+  assert_contains "$TMPHOME/out" "  - $CRASH_IN .*(~4.00 MB)"
+  assert_not_contains "$TMPHOME/out" "$CRASH_OUT"
+}
+
+@test "the crash_reports pre-flight lists only crash directories in scope (issue #308)" {
+  _crash_tree
+  _crash_preflight module
+  assert_contains "$TMPHOME/out" "  - Crash reports .*$CRASH_IN (~4.00 MB)"
+  assert_not_contains "$TMPHOME/out" "$CRASH_OUT"
+}
+
+@test "the reclaim estimate leaves out crash files the run cannot delete (issue #308)" {
+  local mode with without
+  _crash_tree
+  for mode in full module; do
+    _crash_preflight "$mode"
+    with="$(grep "Estimated reclaim size:" "$TMPHOME/out")"
+    mv "$CRASH_OUT/old.crash" "$TMPHOME/parked.crash"
+    _crash_preflight "$mode"
+    without="$(grep "Estimated reclaim size:" "$TMPHOME/out")"
+    mv "$TMPHOME/parked.crash" "$CRASH_OUT/old.crash"
+    [ "$with" = "$without" ] || fail "$mode: out-of-scope bytes counted: $with, not $without"
+  done
+}
+
+@test "the pre-flight scope check records no error (issue #308)" {
+  _crash_tree
+  _crash_preflight full
+  _crash_preflight module
+  # Nothing was tried there, so the operations log must not name it.
+  if grep -r "SystemReports" "$TMPHOME/.config/mdoctor"; then
+    fail "the scope check was logged as a blocked deletion"
+  fi
+}
+
 @test "a module that fails without naming a target is itself listed with a fix" {
   local out
   out="$(_force_shell "safety_record_module_failure downloads 1 0; safety_record_module_failure logs 24 1
