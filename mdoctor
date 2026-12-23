@@ -253,8 +253,10 @@ cmd_clean_preflight_summary_module() {
       fi
       ;;
     crash_reports)
+      # Issue #308: the run skips a directory outside the deletion roots.
       local crash_dir crash_kb
       while IFS= read -r crash_dir; do
+        is_deletable_path "$crash_dir" || continue
         crash_kb=$(preflight_find_kb "$crash_dir" -type f -mtime "+${days}") || crash_kb=""
         total_kb=$((total_kb + ${crash_kb:-0}))
         preflight_target_line "$crash_dir" "$crash_kb" "" "  - %-30s %s" "Crash reports" "$crash_dir"
