@@ -1426,23 +1426,25 @@ cmd_update() {
     return 1
   fi
 
-  if [ ! -d "${MDOCTOR_DIR}/.git" ]; then
-    error "Update requires a git checkout at ${MDOCTOR_DIR}."
-    echo "Reinstall with: curl -fsSL https://raw.githubusercontent.com/luongnv89/mdoctor/main/install.sh | bash"
-    return 1
-  fi
-
   local remote="${MDOCTOR_UPDATE_REMOTE:-origin}"
   local branch="${MDOCTOR_UPDATE_BRANCH:-main}"
 
   # Task 4.1: the remote must be a configured remote NAME, never a URL —
-  # validated before any `git fetch` runs.
+  # validated before any `git fetch` runs, and before the checkout check so
+  # a git worktree (whose .git is a file) gets the same answer (#314).
   case "$remote" in
     ""|*[^A-Za-z0-9_-]*)
       error "Invalid update remote '${remote}': must be a configured remote name (not a URL)."
       return 1
       ;;
   esac
+
+  if [ ! -d "${MDOCTOR_DIR}/.git" ]; then
+    error "Update requires a git checkout at ${MDOCTOR_DIR}."
+    echo "Reinstall with: curl -fsSL https://raw.githubusercontent.com/luongnv89/mdoctor/main/install.sh | bash"
+    return 1
+  fi
+
   if ! git -C "$MDOCTOR_DIR" remote | grep -qx "$remote"; then
     error "Unknown git remote '${remote}' in ${MDOCTOR_DIR} (see: git remote -v)."
     echo "Set MDOCTOR_UPDATE_REMOTE to a configured remote name, never a URL."

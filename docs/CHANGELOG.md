@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The landing page shows the current release version and a Changelog section with the three latest releases; `scripts/check_version.sh` fails when its version differs from `MDOCTOR_VERSION`
 
 ### Fixed
+- `mdoctor update` names an invalid `MDOCTOR_UPDATE_REMOTE` (such as a URL) before it checks for a git checkout, so the update URL test also passes from a git worktree (#314)
 - The forced clean pre-flight (full run and `-m crash_reports`) no longer lists `/Library/Logs/DiagnosticReports` under "Touched targets" or counts its files in the estimated reclaim size: it leaves out every crash directory mdoctor never deletes from (#308)
 
 ## [5.0.0] - 2026-12-22
