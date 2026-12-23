@@ -5,6 +5,8 @@
 # that spans a DST transition logs the new local time without a restart.
 # `date` is stubbed: FAKE_EPOCH/FAKE_Z play the system clock and zone,
 # SECONDS plays elapsed time, and each stub call is counted in a file.
+# SECONDS is unset first: that strips its timer behavior for good, so it
+# holds what a test assigns however long the test takes (issue #319).
 # The stub answers only the seed's '+%s %z' form: bats-core calls `date`
 # for its own timing on Bash 3.2 (no EPOCHREALTIME), which must stay real.
 
@@ -14,6 +16,7 @@ ROOT_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 export ROOT_DIR
 
 source "$ROOT_DIR/lib/logging.sh"
+unset SECONDS
 
 # 2026-03-29 01:00:00 UTC (EU spring forward) and
 # 2026-10-25 01:00:00 UTC (EU fall back) — both on a 900 s boundary.
@@ -54,6 +57,12 @@ expect_ts_prefix() {
     "$1"*) ;;
     *) fail "expected timestamp starting '$1', got '$ts'" ;;
   esac
+}
+
+@test "SECONDS is a plain variable here, not the live shell timer" {
+  # The live timer coerces an assigned word to a number.
+  SECONDS="stopped"
+  [ "$SECONDS" = "stopped" ]
 }
 
 @test "spring forward: the first line after the transition uses the new offset" {
