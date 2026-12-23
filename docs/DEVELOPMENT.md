@@ -127,7 +127,7 @@ CI lanes map to local commands:
 - **Test (Linux)** → same regression suite + smoke commands on Ubuntu
 - **Coverage (kcov, Task 6.1)** → kcov v43 (built from pinned source) runs `./tests/run.sh`; the job summary prints the coverage percentage, enforces the `COVERAGE_MIN` ratchet floor, and uploads the HTML report as the `coverage` artifact (see `MODERNIZATION_PLAN.md` M3)
 - **Test (Bash 3.2)** → `bash@sha256:3a13e5da…` container (`image: bash@sha256:` pinned in `ci.yml`) running `./tests/run.sh`
-- **Release Sanity** → `./tests/run.sh tests/test_installer.bats` (isolated installer/uninstaller round trip via env-overridden temp paths, matrixed across Ubuntu and macOS)
+- **Release Sanity** → `./tests/run.sh tests/test_installer.bats` (isolated installer/uninstaller round trip via env-overridden temp paths, on Ubuntu; the Test (macOS) lane runs the same file)
 
 Optional Bash 3.2 parity check (useful before CI changes):
 

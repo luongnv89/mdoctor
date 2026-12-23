@@ -56,6 +56,8 @@ MDOCTOR_FIXTURE_ROOT="${MDOCTOR_FIXTURE_ROOT:-${HOME}/.mdoctor-test-fixtures}"
 export MDOCTOR_FIXTURE_ROOT
 MDOCTOR_FIXTURE_RUN_ID="${MDOCTOR_FIXTURE_RUN_ID:-run-$$-$(date +%s)}"
 export MDOCTOR_FIXTURE_RUN_ID
+# No test may reach the user's real agent scratch files (lib/space_scan.sh).
+export MDOCTOR_AGENT_SCRATCH_ROOT="${MDOCTOR_FIXTURE_ROOT}/no-agent-scratch"
 mkdir -p "$MDOCTOR_FIXTURE_ROOT" || exit 1
 # Startup sweep: remove stale fixture dirs from runs no trap could catch
 # (e.g. kill -9); the EXIT/INT/TERM traps below cover this run's own dirs.

@@ -106,6 +106,12 @@ register_all_modules() {
   # and unused images, then removal of only the listed items. In a full run
   # it covers Docker only (the worktrees step has the rest).
   register_module cleanup reclaim       Software MED clean_reclaim            "Reclaim space: safe worktrees, stopped Docker containers, unused images"
+  # Build output is removed only when git ignores it and it has been idle.
+  register_module cleanup build_artifacts Software MED clean_build_artifacts  "Idle project build output (Rust, Swift, Flutter, Gradle, Maven, Next.js)"
+  register_module cleanup agent_scratch Software MED clean_agent_scratch      "Idle Claude Code scratch directories in /tmp"
+  # HIGH: models, simulators and volumes cannot all be had back. It deletes
+  # only items named with --items; a full run lists them.
+  register_module cleanup large_items   Software HIGH clean_large_items       "Large AI models, simulators, emulators, volumes (lists; deletes only what you name)"
   if is_debian; then
     register_module cleanup apt          System   MED clean_apt_cache          "APT package cache cleanup + autoremove of unused packages"
   fi

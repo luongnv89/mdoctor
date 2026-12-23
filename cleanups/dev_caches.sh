@@ -187,7 +187,12 @@ clean_dev_caches() {
       size_cache_kb "$cache_dir" || sz_rc=$?
       sz_kb="${MDOCTOR_SIZE_KB:-}"
 
-      if [ "$sz_rc" -ne 0 ]; then
+      if [ "$sz_rc" -eq "$MDOCTOR_SIZE_ERR_TIMEOUT" ]; then
+        # Too large to size in time is not a reason to keep it: uv caches
+        # reach millions of files, and were the ones never cleaned.
+        log "${label}: size unknown, too large to measure in time (${cache_dir})"
+        safe_remove_children "${cache_dir}" || rc=$?
+      elif [ "$sz_rc" -ne 0 ]; then
         log "${label}: could not determine (${cache_dir}), skipping."
       elif (( sz_kb > 0 )); then
         local sz_hr

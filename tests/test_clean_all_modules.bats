@@ -118,7 +118,7 @@ _sets_for() {
   done
   # Every listed step has its call in main().
   local m
-  for m in trash caches logs downloads crash_reports ios_backups xcode browser worktrees reclaim dev_caches apt pacman; do
+  for m in trash caches logs downloads crash_reports ios_backups xcode browser worktrees reclaim dev_caches build_artifacts agent_scratch large_items apt pacman; do
     grep -q "^ *_cleanup_run_module $m clean_" cleanup.sh || fail "main() never runs $m"
   done
 }

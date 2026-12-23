@@ -233,6 +233,12 @@ safety_command_fix() {
     "docker image rm "*)
       echo "find the containers using it (docker ps -a --filter ancestor=${4}), remove them, then run: ${cmd}"
       ;;
+    "docker volume rm "*)
+      echo "find the containers using it (docker ps -a --filter volume=${4}), remove them, then run: ${cmd}"
+      ;;
+    "ollama "*)
+      echo "make sure the Ollama server is running (ollama serve), then run: ${cmd}"
+      ;;
     "docker "*)
       echo "check the daemon and your access to it (docker info), then run: ${cmd}" # advice text, never run: no timeout
       ;;
@@ -794,6 +800,8 @@ _mdoctor_allowed_deletion_roots_list() {
   _MDOCTOR_ALLOWED_ROOTS=(
     "${TMPDIR:-/tmp}"
     "/tmp"
+    # macOS: /tmp is a link to it, and targets are checked once resolved.
+    "/private/tmp"
     "/var/tmp"
     "/var/crash"
     "/var/lib/systemd/coredump"
@@ -813,6 +821,8 @@ _mdoctor_allowed_deletion_roots_list() {
     "$home/.mdoctor/history"
     "$home/.local/share/apport"
     "$home/.local/share/pnpm"
+    "$home/Library/pnpm/store"
+    "$home/.android/avd"
     "$home/Library/Caches"
     "$home/Library/Logs"
     "$home/Library/Developer"
@@ -828,6 +838,35 @@ _mdoctor_allowed_deletion_roots() {
   if [ "${#_MDOCTOR_ALLOWED_ROOTS[@]}" -gt 0 ]; then
     printf '%s\n' "${_MDOCTOR_ALLOWED_ROOTS[@]}"
   fi
+}
+
+# _is_build_artifact_dir PATH — true for a build output directory under
+# $HOME: a known name AND the project file that makes it build output beside
+# it. A folder merely called "build" or "target" never qualifies. PATH must
+# be normalized. Whether it may go (ignored by git, idle) is decided by
+# cleanups/build_artifacts.sh.
+_is_build_artifact_dir() {
+  local path="${1-}" home_norm parent f
+  _normalize_path "${HOME:-}" home_norm
+  [ -n "$home_norm" ] || return 1
+  case "$path" in
+    "$home_norm"/Library/*) return 1 ;;
+    "$home_norm"/*/*) ;;
+    *) return 1 ;;
+  esac
+  parent="${path%/*}"
+  case "${path##*/}" in
+    target) set -- Cargo.toml pom.xml ;;
+    .build) set -- Package.swift ;;
+    build) set -- pubspec.yaml build.gradle build.gradle.kts ;;
+    .dart_tool) set -- pubspec.yaml ;;
+    .next) set -- next.config.js next.config.mjs next.config.cjs next.config.ts ;;
+    *) return 1 ;;
+  esac
+  for f in "$@"; do
+    if [ -f "${parent}/${f}" ]; then return 0; fi
+  done
+  return 1
 }
 
 # Returns 0 when the (already normalized) path sits under an allowed root.
@@ -861,7 +900,9 @@ _is_under_allowed_root() {
     esac
   fi
 
-  return 1
+  # Project build output (cleanups/build_artifacts.sh): the directory
+  # itself, never its parents, siblings or contents.
+  _is_build_artifact_dir "$path"
 }
 
 is_protected_deletion_path() {

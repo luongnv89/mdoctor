@@ -141,6 +141,7 @@ usage_clean() {
   echo "  -f, --force           Actually delete files (cannot be combined with -n)"
   echo "  -m, --module <name>   Run only one cleanup module (give -m once; use -i for several)"
   echo "  -i, --interactive     Interactively choose cleanup modules"
+  echo "  --items <key,...>     With -m large_items: the items to delete, by the key it lists"
   echo "  -y, --yes             Skip the --force confirmation (needed on a non-tty)"
   echo "  --verbose             Terminal view: full timestamped log lines (not condensed)"
   echo "  --debug               Enable structured debug diagnostics"
@@ -155,10 +156,10 @@ usage_clean() {
   fi
   echo
   echo "Whitelist file: ~/.config/mdoctor/cleanup_whitelist"
-  echo "Scope file: ~/.config/mdoctor/cleanup_scope.conf (dev_caches node_modules scan, worktrees and reclaim repo scan)"
+  echo "Scope file: ~/.config/mdoctor/cleanup_scope.conf (dev_caches node_modules scan, worktrees and reclaim repo scan, build_artifacts project scan)"
   echo
   echo "Environment Variables:"
-  echo "  DAYS_OLD_OVERRIDE=N              Override cleanup age threshold (per-module defaults 7/30/90)"
+  echo "  DAYS_OLD_OVERRIDE=N              Override cleanup age threshold (per-module defaults 3/7/30/90)"
   echo "  DAYS_OLD_NODE_MODULES=N          Override stale node_modules threshold (default: 30)"
   echo "  MDOCTOR_WORKTREE_SCAN_DEPTH=N    Repo search depth under scope roots for worktrees/reclaim (default: 4)"
   echo "  MDOCTOR_ASSUME_YES=true          Skip the --force confirmation (same as --yes)"
